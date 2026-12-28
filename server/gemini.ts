@@ -1,4 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
+import { PromptTemplate } from '@langchain/core/prompts';
+import { RunnableLambda } from '@langchain/core/runnables';
 
 // ============================================================
 // CAMPUSINSIGHT AI — MASTER SYSTEM PROMPT (42-Rule Framework)
@@ -719,8 +721,13 @@ export interface GeminiResult {
   reason?: string;
 }
 
+const guardedPromptTemplate = PromptTemplate.fromTemplate(
+  '{securityGuard}\n\n{contextBlock}Task:\n{task}'
+);
+
 /**
- * Core Gemini call with explicit unavailability reporting, timeout, bounded retry,
+ * Core Gemini call backed by a LangChain Core PromptTemplate + RunnableLambda chain,
+ * with explicit unavailability reporting, timeout, bounded retry,
  * and strict untrusted-evidence boundary isolation.
  * Never returns fabricated institutional compliance claims on error or missing API key.
  */
@@ -735,29 +742,35 @@ export async function askGeminiDetailed(prompt: string, context?: string): Promi
     'If a fact, number, date, or activity is not explicitly present in the provided document evidence, write exactly: "Not found in the uploaded document." ' +
     'Do not use outside knowledge about the institution. Do not invent citations, page numbers, or scores.';
 
-  const userContent = context
-    ? `${securityGuard}\n\nContext:\n${context}\n\nTask:\n${prompt}`
-    : `${securityGuard}\n\nTask:\n${prompt}`;
+  const userContent = await guardedPromptTemplate.format({
+    securityGuard,
+    contextBlock: context ? `Context:\n${context}\n\n` : '',
+    task: prompt
+  });
 
   const maxAttempts = 2;
   let lastError = 'UNKNOWN_ERROR';
 
+  const geminiRunnable = RunnableLambda.from(async (content: string) => {
+    const callPromise = gemini.models.generateContent({
+      model: 'gemini-2.5-flash',
+      config: {
+        systemInstruction: CAMPUSINSIGHT_SYSTEM_PROMPT,
+        temperature: 0.0
+      },
+      contents: content
+    });
+
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 20000)
+    );
+
+    return Promise.race([callPromise, timeoutPromise]);
+  });
+
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const callPromise = gemini.models.generateContent({
-        model: 'gemini-2.5-flash',
-        config: {
-          systemInstruction: CAMPUSINSIGHT_SYSTEM_PROMPT,
-          temperature: 0.0
-        },
-        contents: userContent
-      });
-
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('GEMINI_TIMEOUT')), 20000)
-      );
-
-      const response: any = await Promise.race([callPromise, timeoutPromise]);
+      const response: any = await geminiRunnable.invoke(userContent);
       const out = (response?.text || '').trim();
       if (!out) {
         return { text: null, usedGemini: false, reason: 'EMPTY_RESPONSE' };

@@ -1,5 +1,6 @@
 import { spawnSync } from 'child_process';
 import path from 'path';
+import { Annotation, END, START, StateGraph } from '@langchain/langgraph';
 import { DocumentAnalysisResult, ExtractedPage, DocumentType, DocumentRelevance, ProcessingDecision, RecommendedProcessingMode } from './pdfEngine';
 import { db, DocumentRecord, EvidenceItem, GapItem, RecommendationItem, AuditLog, calculateDeterministicScore, ScoreBreakdown, DocumentConflict } from './db';
 import { HardVerifiedGate, buildRegistryFromPipeline, ConsistencyValidator, EvidenceRegistryItem } from './evidenceRegistry';
@@ -1294,6 +1295,11 @@ export interface MultiAgentPipelineResult {
   // Final Quality Gate Validation & Report (Agent 10)
   finalRecommendation: FinalReadinessRecommendation;
   qualityGatePassed: boolean;
+  langgraphTrace?: {
+    framework: string;
+    nodesExecuted: string[];
+    retryLoopsUsed: number;
+  };
   qualityGateChecks: {
     checkNumber: number;
     name: string;
@@ -1617,17 +1623,131 @@ export function extractMetricDocumentInsights(
 }
 
 /**
- * 10-Agent Pipeline Orchestration Engine
- * Strictly adheres to Master Document Analysis & Recommendation Engine architecture.
+ * LangGraph State Schema for the 10-Agent NAAC Audit Pipeline
+ * Orchestrates intake/OCR, scope selection, grounded extraction, conflict audit,
+ * controlled verbatim verification retries, deterministic Shapley scoring, and quality gates.
  */
-export async function executeMultiAgentPipeline(
-  analysis: DocumentAnalysisResult,
-  targetSubCriterion: string,
-  docRecord: DocumentRecord
-): Promise<MultiAgentPipelineResult> {
-  const isDemo = analysis.isDemoOrSynthetic;
-  const totalPages = analysis.totalPages;
-  const frameworkVersion = 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)';
+const PipelineGraphAnnotation = Annotation.Root({
+  analysis: Annotation<DocumentAnalysisResult>,
+  targetSubCriterion: Annotation<string>,
+  docRecord: Annotation<DocumentRecord>,
+  isDemo: Annotation<boolean>,
+  totalPages: Annotation<number>,
+  frameworkVersion: Annotation<string>,
+  unsupportedResult: Annotation<MultiAgentPipelineResult | null>({
+    reducer: (_prev, next) => next,
+    default: () => null
+  }),
+  cPages: Annotation<ExtractedPage[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  evaluatedSubCriteria: Annotation<{ [subCrit: string]: boolean }>({
+    reducer: (_prev, next) => next,
+    default: () => ({})
+  }),
+  scopedKnowledgeBase: Annotation<CriterionKnowledgeMetric[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  evidenceMatrix: Annotation<GroundedEvidence[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  citationAuditTrail: Annotation<MultiAgentPipelineResult['citationAuditTrail']>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  pageTextsMap: Annotation<Record<string, string>>({
+    reducer: (_prev, next) => next,
+    default: () => ({})
+  }),
+  verifiedConflicts: Annotation<DocumentConflict[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  crossConflictMetrics: Annotation<string[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  evidenceRegistry: Annotation<EvidenceRegistryItem[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  quoteFailedCount: Annotation<number>({
+    reducer: (_prev, next) => next,
+    default: () => 0
+  }),
+  retryCount: Annotation<number>({
+    reducer: (_prev, next) => next,
+    default: () => 0
+  }),
+  conflictStatusMessage: Annotation<string>({
+    reducer: (_prev, next) => next,
+    default: () => ''
+  }),
+  generatedGaps: Annotation<GapItem[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  generatedRecommendations: Annotation<RecommendationItem[]>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  completenessScore: Annotation<number>({
+    reducer: (_prev, next) => next,
+    default: () => 0
+  }),
+  relevanceScore: Annotation<number>({
+    reducer: (_prev, next) => next,
+    default: () => 0
+  }),
+  scoreBreakdown: Annotation<ScoreBreakdown | null>({
+    reducer: (_prev, next) => next,
+    default: () => null
+  }),
+  exactShapley: Annotation<any>({
+    reducer: (_prev, next) => next,
+    default: () => null
+  }),
+  shapFeatures: Annotation<MultiAgentPipelineResult['shapFeatures']>({
+    reducer: (_prev, next) => next,
+    default: () => []
+  }),
+  checkpointMetrics: Annotation<{
+    totalCheckpoints: number;
+    verifiedCount: number;
+    partialCount: number;
+    missingCount: number;
+    conflictingCount: number;
+    unverifiedDocCount: number;
+  }>({
+    reducer: (_prev, next) => next,
+    default: () => ({
+      totalCheckpoints: 0,
+      verifiedCount: 0,
+      partialCount: 0,
+      missingCount: 0,
+      conflictingCount: 0,
+      unverifiedDocCount: 0
+    })
+  }),
+  finalResult: Annotation<MultiAgentPipelineResult | null>({
+    reducer: (_prev, next) => next,
+    default: () => null
+  }),
+  agentTrace: Annotation<string[]>({
+    reducer: (prev, next) => [...prev, ...next],
+    default: () => []
+  })
+});
+
+type PipelineGraphState = typeof PipelineGraphAnnotation.State;
+
+const MAX_QUOTE_REPAIR_RETRIES = 2;
+
+function intakeAndOcrAgentNode(state: PipelineGraphState) {
+  const { analysis, targetSubCriterion, docRecord, totalPages, frameworkVersion } = state;
 
   // Update docRecord dynamic intake metadata
   docRecord.page_count = totalPages;
@@ -1685,7 +1805,7 @@ export async function executeMultiAgentPipeline(
       consistency: 0
     }, 0, 'Unsupported Document');
 
-    return {
+    const unsupportedResult: MultiAgentPipelineResult = {
       docId: docRecord.id,
       filename: analysis.filename,
       totalPages: analysis.totalPages,
@@ -1726,6 +1846,11 @@ export async function executeMultiAgentPipeline(
       })),
       finalRecommendation: 'INSUFFICIENT EVIDENCE',
       qualityGatePassed: false,
+      langgraphTrace: {
+        framework: '@langchain/langgraph (StateGraph)',
+        nodesExecuted: [...state.agentTrace, 'intake_and_ocr_agent'],
+        retryLoopsUsed: 0
+      },
       qualityGateChecks: unsupportedChecks,
       citationAuditTrail: [],
       reportSections: {
@@ -1762,7 +1887,22 @@ export async function executeMultiAgentPipeline(
         }
       }
     };
+
+    return {
+      unsupportedResult,
+      finalResult: unsupportedResult,
+      agentTrace: ['intake_and_ocr_agent']
+    };
   }
+
+  return {
+    unsupportedResult: null,
+    agentTrace: ['intake_and_ocr_agent']
+  };
+}
+
+function scopeAndExtractAgentNode(state: PipelineGraphState) {
+  const { analysis, targetSubCriterion, docRecord, isDemo } = state;
 
   // -------------------------------------------------------------
   // AGENT 3: SMART PAGE SELECTION & CRITERION 1 & 2 SCOPE ISOLATOR
@@ -1834,7 +1974,7 @@ export async function executeMultiAgentPipeline(
       const escapedMetricId = item.metric_id.replace(/\./g, '\\.');
       const exactMetricRegex = new RegExp(`(?<![\\d.])${escapedMetricId}(?![\\d.])`);
 
-      const headerPage = cPages.find(p => 
+      const headerPage = cPages.find(p =>
         p.metricHeaders?.includes(item.metric_id) || exactMetricRegex.test(p.text)
       );
 
@@ -1993,7 +2133,7 @@ export async function executeMultiAgentPipeline(
       } else if (matchScore >= 2 && bestMatchPage) {
         claimStatus = 'FOUND';
         claimText = `Institutional practice documented for ${cp.name} on Page ${bestMatchPage.pageNumber}.`;
-        
+
         if (hasSupportingDocEvidence && !isDemo) {
           evStatus = 'VERIFIED';
           suppDocStatus = 'VERIFIED';
@@ -2113,6 +2253,19 @@ export async function executeMultiAgentPipeline(
     }
   }
 
+  return {
+    cPages,
+    evaluatedSubCriteria,
+    scopedKnowledgeBase,
+    evidenceMatrix,
+    citationAuditTrail,
+    agentTrace: ['scope_and_extract_agent']
+  };
+}
+
+function conflictAuditAgentNode(state: PipelineGraphState) {
+  const { analysis, docRecord, evidenceMatrix } = state;
+
   // -------------------------------------------------------------
   // AGENT 6 (PRE-GATE): CROSS-PAGE CONTRADICTION & ENTITY AUDIT
   // Runs BEFORE Hard Verification Gate so conflicting metrics are flagged inside Rule 11!
@@ -2134,59 +2287,111 @@ export async function executeMultiAgentPipeline(
     });
   }
 
-  const crossConflictMetrics = new Set(verifiedConflicts.map(c => c.metric_id));
-  for (const ev of evidenceMatrix) {
-    if (crossConflictMetrics.has(ev.metric_id) && ev.evidence_status !== 'EVIDENCE_NOT_FOUND') {
-      ev.evidence_status = 'CONFLICTING';
-      ev.verification_notes = `${ev.verification_notes} | Cross-page numerical/entity conflict detected for metric ${ev.metric_id}.`;
+  const crossConflictMetrics = Array.from(new Set(verifiedConflicts.map(c => c.metric_id)));
+  const crossConflictSet = new Set(crossConflictMetrics);
+  const updatedMatrix = evidenceMatrix.map(ev => {
+    if (crossConflictSet.has(ev.metric_id) && ev.evidence_status !== 'EVIDENCE_NOT_FOUND') {
+      return {
+        ...ev,
+        evidence_status: 'CONFLICTING' as EvidenceStatus,
+        verification_notes: `${ev.verification_notes} | Cross-page numerical/entity conflict detected for metric ${ev.metric_id}.`
+      };
     }
-  }
+    return ev;
+  });
+
+  return {
+    pageTextsMap,
+    verifiedConflicts,
+    crossConflictMetrics,
+    evidenceMatrix: updatedMatrix,
+    agentTrace: ['conflict_audit_agent']
+  };
+}
+
+function verificationGateAgentNode(state: PipelineGraphState) {
+  const { analysis, docRecord, isDemo, totalPages, pageTextsMap, evidenceMatrix, crossConflictMetrics } = state;
+  const crossConflictSet = new Set(crossConflictMetrics);
 
   // -------------------------------------------------------------
   // CANONICAL EVIDENCE REGISTRY & 12-RULE HARD VERIFICATION GATE
-  // With controlled retry loop (max 2 retries) for quote-on-page refinement
   // -------------------------------------------------------------
-  let evidenceRegistry: EvidenceRegistryItem[] = [];
-  let retryCount = 0;
-  const maxRetries = 2;
-  while (retryCount <= maxRetries) {
-    evidenceRegistry = buildRegistryFromPipeline(
-      evidenceMatrix.map(ev => ({
-        ...ev,
-        conflict_detected: ev.evidence_status === 'CONFLICTING' || crossConflictMetrics.has(ev.metric_id)
-      })),
-      isDemo,
-      docRecord.id,
-      analysis.filename,
-      totalPages,
-      pageTextsMap
-    );
+  const evidenceRegistry = buildRegistryFromPipeline(
+    evidenceMatrix.map(ev => ({
+      ...ev,
+      conflict_detected: ev.evidence_status === 'CONFLICTING' || crossConflictSet.has(ev.metric_id)
+    })),
+    isDemo,
+    docRecord.id,
+    analysis.filename,
+    totalPages,
+    pageTextsMap
+  );
 
-    const quoteFailures = evidenceRegistry.filter(r =>
-      r.verification_notes?.includes('could not be verified verbatim')
-    );
-    if (quoteFailures.length === 0 || retryCount === maxRetries) {
-      break;
-    }
+  const quoteFailures = evidenceRegistry.filter(r =>
+    r.verification_notes?.includes('could not be verified verbatim')
+  );
 
-    // Controlled retry: re-slice snippet verbatim from cited page text (no hallucination)
-    for (const failed of quoteFailures) {
-      const targetEv = evidenceMatrix.find(e => e.evidence_id === failed.evidence_id);
-      if (targetEv && targetEv.source_page && pageTextsMap[String(targetEv.source_page)]) {
-        const rawPage = pageTextsMap[String(targetEv.source_page)];
-        const normPage = rawPage.replace(/\s+/g, ' ').trim();
-        const metricPos = normPage.indexOf(targetEv.metric_id);
-        targetEv.evidence_snippet = metricPos >= 0
-          ? normPage.slice(metricPos, Math.min(normPage.length, metricPos + 220))
-          : normPage.slice(0, Math.min(normPage.length, 220));
-      }
+  return {
+    evidenceRegistry,
+    quoteFailedCount: quoteFailures.length,
+    agentTrace: ['verification_gate_agent']
+  };
+}
+
+function quoteRepairAgentNode(state: PipelineGraphState) {
+  const { evidenceRegistry, evidenceMatrix, pageTextsMap, retryCount } = state;
+  const quoteFailures = new Set(
+    evidenceRegistry
+      .filter(r => r.verification_notes?.includes('could not be verified verbatim'))
+      .map(r => r.evidence_id)
+  );
+
+  // Controlled retry: re-slice snippet verbatim from cited page text (no hallucination)
+  const repairedMatrix = evidenceMatrix.map(targetEv => {
+    if (!quoteFailures.has(targetEv.evidence_id)) return targetEv;
+    if (targetEv.source_page && pageTextsMap[String(targetEv.source_page)]) {
+      const rawPage = pageTextsMap[String(targetEv.source_page)];
+      const normPage = rawPage.replace(/\s+/g, ' ').trim();
+      const metricPos = normPage.indexOf(targetEv.metric_id);
+      const resliced = metricPos >= 0
+        ? normPage.slice(metricPos, Math.min(normPage.length, metricPos + 220))
+        : normPage.slice(0, Math.min(normPage.length, 220));
+      return {
+        ...targetEv,
+        evidence_snippet: resliced
+      };
     }
-    retryCount++;
-  }
+    return targetEv;
+  });
+
+  return {
+    evidenceMatrix: repairedMatrix,
+    retryCount: retryCount + 1,
+    agentTrace: ['quote_repair_agent']
+  };
+}
+
+function gapRecScoringAgentNode(state: PipelineGraphState) {
+  const {
+    analysis,
+    targetSubCriterion,
+    docRecord,
+    isDemo,
+    totalPages,
+    scopedKnowledgeBase,
+    evidenceMatrix,
+    evidenceRegistry,
+    verifiedConflicts,
+    crossConflictMetrics
+  } = state;
+
+  const crossConflictSet = new Set(crossConflictMetrics);
 
   // Synchronize evidenceMatrix with deterministic gate evaluation results
+  const syncedMatrix = evidenceMatrix.map(ev => ({ ...ev }));
   evidenceRegistry.forEach((regItem, idx) => {
-    const ev = evidenceMatrix[idx];
+    const ev = syncedMatrix[idx];
     if (ev) {
       ev.evidence_status = regItem.backend_verified_status as EvidenceStatus;
       ev.evidence_strength = regItem.evidence_strength;
@@ -2207,10 +2412,11 @@ export async function executeMultiAgentPipeline(
   });
 
   // Record negative-indicator conflicts not already captured by cross-page conflict audit
-  const conflictingEvidence = evidenceMatrix.filter(e => e.evidence_status === 'CONFLICTING' && !crossConflictMetrics.has(e.metric_id));
+  const updatedConflicts = [...verifiedConflicts];
+  const conflictingEvidence = syncedMatrix.filter(e => e.evidence_status === 'CONFLICTING' && !crossConflictSet.has(e.metric_id));
   if (conflictingEvidence.length > 0) {
     conflictingEvidence.forEach((ce) => {
-      verifiedConflicts.push({
+      updatedConflicts.push({
         id: db.nextId('conflict'),
         source_document_id: docRecord.id,
         owner_id: docRecord.user_id,
@@ -2228,8 +2434,8 @@ export async function executeMultiAgentPipeline(
     });
   }
 
-  const conflictStatusMessage = verifiedConflicts.length > 0
-    ? `${verifiedConflicts.length} VERIFIED CONFLICT(S) / CROSS-PAGE DISCREPANCY DETECTED`
+  const conflictStatusMessage = updatedConflicts.length > 0
+    ? `${updatedConflicts.length} VERIFIED CONFLICT(S) / CROSS-PAGE DISCREPANCY DETECTED`
     : `Cross-page numerical & entity audit: Checked student intake counts, course counts, academic years, and affiliating entities across all ${totalPages} pages. Zero contradictions detected.`;
 
   // -------------------------------------------------------------
@@ -2238,7 +2444,7 @@ export async function executeMultiAgentPipeline(
   const generatedGaps: GapItem[] = [];
   const seenGapFingerprints = new Set<string>();
 
-  evidenceMatrix.forEach((ev, idx) => {
+  syncedMatrix.forEach((ev) => {
     if (ev.evidence_status === 'EVIDENCE_NOT_FOUND' || ev.evidence_status === 'NOT_VERIFIED' || (ev.evidence_status as any) === 'DEMONSTRATION_ONLY' || ev.supporting_doc_status === 'MISSING' || ev.supporting_doc_status === 'NOT_VERIFIED' || ev.supporting_doc_status === 'PARTIAL') {
       const kbItem = ALL_CRITERIA_KNOWLEDGE_BASE.find(k => k.metric_id === ev.metric_id);
       const fingerprint = `${ev.sub_criterion}-${ev.metric_id}`;
@@ -2320,12 +2526,12 @@ export async function executeMultiAgentPipeline(
   const generatedRecommendations: RecommendationItem[] = [];
   const seenRecFingerprints = new Set<string>();
 
-  scopedKnowledgeBase.forEach((kbItem, idx) => {
+  scopedKnowledgeBase.forEach((kbItem) => {
     const recFingerprint = `REC-${kbItem.sub_criterion}-${kbItem.metric_id}`;
     if (seenRecFingerprints.has(recFingerprint)) return;
     seenRecFingerprints.add(recFingerprint);
 
-    const ev = evidenceMatrix.find(e => e.metric_id === kbItem.metric_id);
+    const ev = syncedMatrix.find(e => e.metric_id === kbItem.metric_id);
     const gap = generatedGaps.find(g => g.metric_id === kbItem.metric_id);
     const isVerified = ev?.evidence_status === 'VERIFIED';
     const citedPages = ev?.source_page && ev.source_page > 0 ? `Page ${ev.source_page}` : 'Source Page: Not Identified';
@@ -2359,7 +2565,7 @@ export async function executeMultiAgentPipeline(
       role = kbItem.metric_id.startsWith('1.4') ? 'Principal / IQAC Coordinator' : (kbItem.metric_id.startsWith('1.1') ? 'Academic Council / HODs' : 'HOD / Department Coordinator');
       timeframe = prio === 'Critical' ? 'Immediate (7 Days)' : (prio === 'High' ? 'Immediate (15 Days)' : 'Mid-Term (45 Days)');
       title = `Compile & Validate ${kbItem.what_is_missing_default || kbItem.expected_evidence} (Metric ${kbItem.metric_id})`;
-      
+
       const evSnippetRef = ev?.evidence_snippet && ev.evidence_snippet.trim().length > 10 && !ev.evidence_snippet.includes('NOT FOUND')
         ? `"${ev.evidence_snippet.trim().slice(0, 140).replace(/"/g, "'")}"`
         : null;
@@ -2382,7 +2588,7 @@ export async function executeMultiAgentPipeline(
           observedFinding = `Stakeholder feedback (${insights.specificStakeholders}) referenced on ${citedPages}: ${evSnippetRef}. Official Governing Body / Academic Council approved ATR is required.`;
           recommendedAction = `Obtain formal approval for the consolidated Action Taken Report (ATR) on ${insights.specificStakeholders} feedback and host the approved ATR with live, publicly accessible hyperlinks on the institutional website.`;
         } else {
-          observedFinding = evSnippetRef 
+          observedFinding = evSnippetRef
             ? `Institutional narrative or claim detected on ${citedPages}: ${evSnippetRef}. However, verifiable primary supporting artifact ('${kbItem.expected_evidence}') could not be substantiated in the text.`
             : gap.why_flagged_reason || `Claim identified on ${citedPages}, but supporting artifact '${kbItem.expected_evidence}' was not verified.`;
           evidenceGap = `Unsubstantiated claim: An institutional narrative exists on ${citedPages}, but the mandatory primary artifact (${kbItem.expected_evidence}) is not verified.`;
@@ -2407,14 +2613,14 @@ export async function executeMultiAgentPipeline(
         ? ' Physical verification of OCR-extracted text against original scanned pages is mandatory before NAAC DVV peer audit submission.'
         : '';
 
-      role = kbItem.metric_id.startsWith('1.4') 
-        ? 'Principal & IQAC Coordinator' 
-        : (kbItem.metric_id.startsWith('1.1') 
-            ? 'Principal / IQAC Coordinator & Academic Council' 
+      role = kbItem.metric_id.startsWith('1.4')
+        ? 'Principal & IQAC Coordinator'
+        : (kbItem.metric_id.startsWith('1.1')
+            ? 'Principal / IQAC Coordinator & Academic Council'
             : 'Curriculum Committee & Department HODs');
 
       title = `Maintain Peer Audit Repository for ${kbItem.title} (${kbItem.metric_id}) — ${instName}`;
-      
+
       if (kbItem.metric_id === '1.3.2' && insights.specificStats) {
         observedFinding = `Verified institutional project/internship participation (${insights.specificStats}) documented on ${citedPages} for ${instName}: ${evSnippetRef}.${verifiedOcrNote}`;
         recommendedAction = `Catalog and securely archive verified project rosters (${insights.specificStats}) for Metric ${kbItem.metric_id} within the institutional IQAC repository with guide sign-offs for DVV peer inspection.`;
@@ -2524,8 +2730,8 @@ export async function executeMultiAgentPipeline(
 
   // Scoped conflict replacement by source_document_id (NEVER wipes another user's doc with same filename!)
   db.conflicts = db.conflicts.filter(c => c.source_document_id !== docRecord.id);
-  db.conflicts.push(...verifiedConflicts);
-  docRecord.conflicts_count = verifiedConflicts.length;
+  db.conflicts.push(...updatedConflicts);
+  docRecord.conflicts_count = updatedConflicts.length;
 
   // Store extracted page text for citation/report grounding & build per-document isolated FAISS index
   db.docPages.set(docRecord.id, analysis.pages.map(p => ({ pageNumber: p.pageNumber, text: p.text })));
@@ -2537,24 +2743,24 @@ export async function executeMultiAgentPipeline(
   // -------------------------------------------------------------
   // AGENT 9: DETERMINISTIC SCORING & EXACT 32-SUBSET SHAPLEY (XAI)
   // -------------------------------------------------------------
-  const totalCheckpoints = evidenceMatrix.length;
-  const verifiedCount = evidenceMatrix.filter(e => e.evidence_status === 'VERIFIED').length;
-  const partialCount = evidenceMatrix.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
-  const missingCount = evidenceMatrix.filter(e => e.evidence_status === 'EVIDENCE_NOT_FOUND' || e.evidence_status === 'NOT_VERIFIED' || (e.evidence_status as any) === 'DEMONSTRATION_ONLY').length;
-  const conflictingCount = evidenceMatrix.filter(e => e.evidence_status === 'CONFLICTING').length;
-  const unverifiedDocCount = evidenceMatrix.filter(e => e.evidence_status !== 'VERIFIED').length;
+  const totalCheckpoints = syncedMatrix.length;
+  const verifiedCount = syncedMatrix.filter(e => e.evidence_status === 'VERIFIED').length;
+  const partialCount = syncedMatrix.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
+  const missingCount = syncedMatrix.filter(e => e.evidence_status === 'EVIDENCE_NOT_FOUND' || e.evidence_status === 'NOT_VERIFIED' || (e.evidence_status as any) === 'DEMONSTRATION_ONLY').length;
+  const conflictingCount = syncedMatrix.filter(e => e.evidence_status === 'CONFLICTING').length;
+  const unverifiedDocCount = syncedMatrix.filter(e => e.evidence_status !== 'VERIFIED').length;
 
   const completenessScore = totalCheckpoints === 0
     ? 0
     : Math.min(100, Math.round(((verifiedCount * 1.0 + partialCount * 0.5) / totalCheckpoints) * 100));
 
-  const foundEvidences = evidenceMatrix.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
+  const foundEvidences = syncedMatrix.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
   const relevanceScore = foundEvidences.length === 0
     ? 0
     : Math.round(foundEvidences.reduce((acc, e) => acc + (e.confidence || 0), 0) / foundEvidences.length);
 
   const humanGovernanceScore = Math.min(100, Math.max(0, (docRecord.hod_validated ? 50 : 0) + (docRecord.principal_validated ? 50 : 0)));
-  const consistencyScore = verifiedConflicts.length > 0 ? Math.max(0, 100 - (verifiedConflicts.length * 15)) : 100;
+  const consistencyScore = updatedConflicts.length > 0 ? Math.max(0, 100 - (updatedConflicts.length * 15)) : 100;
   const docQualityScore = Math.max(0, Math.min(100, Number(analysis.textQualityScore || 0)));
 
   const scoreBreakdown = calculateDeterministicScore({
@@ -2562,7 +2768,7 @@ export async function executeMultiAgentPipeline(
     relevance: relevanceScore,
     human_validation_score: humanGovernanceScore,
     text_quality_score: docQualityScore,
-    conflicts_count: verifiedConflicts.length,
+    conflicts_count: updatedConflicts.length,
     evidence_verified_count: verifiedCount,
     evidence_partial_count: partialCount,
     evidence_total_count: totalCheckpoints,
@@ -2586,6 +2792,65 @@ export async function executeMultiAgentPipeline(
     description: f.description
   }));
 
+  return {
+    evidenceMatrix: syncedMatrix,
+    verifiedConflicts: updatedConflicts,
+    conflictStatusMessage,
+    generatedGaps,
+    generatedRecommendations,
+    completenessScore,
+    relevanceScore,
+    scoreBreakdown,
+    exactShapley,
+    shapFeatures,
+    checkpointMetrics: {
+      totalCheckpoints,
+      verifiedCount,
+      partialCount,
+      missingCount,
+      conflictingCount,
+      unverifiedDocCount
+    },
+    agentTrace: ['gap_rec_scoring_agent']
+  };
+}
+
+function qualityGateAndReportAgentNode(state: PipelineGraphState) {
+  const {
+    analysis,
+    targetSubCriterion,
+    docRecord,
+    isDemo,
+    totalPages,
+    frameworkVersion,
+    evaluatedSubCriteria,
+    evidenceMatrix,
+    evidenceRegistry,
+    quoteFailedCount,
+    retryCount,
+    verifiedConflicts,
+    conflictStatusMessage,
+    generatedGaps,
+    generatedRecommendations,
+    completenessScore,
+    relevanceScore,
+    scoreBreakdown: rawScoreBreakdown,
+    exactShapley,
+    shapFeatures,
+    citationAuditTrail,
+    checkpointMetrics
+  } = state;
+
+  const scoreBreakdown = rawScoreBreakdown!;
+  const {
+    totalCheckpoints,
+    verifiedCount,
+    partialCount,
+    missingCount,
+    conflictingCount,
+    unverifiedDocCount
+  } = checkpointMetrics;
+
   // -------------------------------------------------------------
   // AGENT 10: REPORT GENERATION & DYNAMIC 12-POINT QUALITY GATE VALIDATION
   // -------------------------------------------------------------
@@ -2594,7 +2859,6 @@ export async function executeMultiAgentPipeline(
   const hasConflicts = verifiedConflicts.length > 0 || conflictingCount > 0;
   const allPagesInBounds = evidenceMatrix.every(e => e.source_page === null || (e.source_page >= 1 && e.source_page <= totalPages));
   const injectionFlagged = evidenceMatrix.some(e => e.ai_verification_status === 'AI_INJECTION_FLAGGED' || PROMPT_INJECTION_RE.test(e.evidence_snippet || ''));
-  const quoteFailedCount = evidenceRegistry.filter(r => r.verification_notes?.includes('could not be verified verbatim')).length;
   const shapExactOk = exactShapley.subsets_evaluated === 32 && Math.abs(Number(exactShapley.efficiency_error || 0)) <= 0.05;
   const hasRealHash = Boolean(docRecord.file_hash && docRecord.file_hash.length === 64);
 
@@ -2815,7 +3079,7 @@ export async function executeMultiAgentPipeline(
     }
   };
 
-  return {
+  const finalResult: MultiAgentPipelineResult = {
     docId: docRecord.id,
     filename: analysis.filename,
     totalPages,
@@ -2850,8 +3114,73 @@ export async function executeMultiAgentPipeline(
     shapFeatures,
     finalRecommendation,
     qualityGatePassed,
+    langgraphTrace: {
+      framework: '@langchain/langgraph (StateGraph)',
+      nodesExecuted: [...state.agentTrace, 'quality_gate_and_report_agent'],
+      retryLoopsUsed: retryCount
+    },
     qualityGateChecks,
     citationAuditTrail,
     reportSections
   };
+
+  return {
+    finalResult,
+    agentTrace: ['quality_gate_and_report_agent']
+  };
+}
+
+const pipelineWorkflow = new StateGraph(PipelineGraphAnnotation)
+  .addNode('intake_and_ocr_agent', intakeAndOcrAgentNode)
+  .addNode('scope_and_extract_agent', scopeAndExtractAgentNode)
+  .addNode('conflict_audit_agent', conflictAuditAgentNode)
+  .addNode('verification_gate_agent', verificationGateAgentNode)
+  .addNode('quote_repair_agent', quoteRepairAgentNode)
+  .addNode('gap_rec_scoring_agent', gapRecScoringAgentNode)
+  .addNode('quality_gate_and_report_agent', qualityGateAndReportAgentNode)
+  .addEdge(START, 'intake_and_ocr_agent')
+  .addConditionalEdges(
+    'intake_and_ocr_agent',
+    (state: PipelineGraphState) => (state.unsupportedResult !== null ? END : 'scope_and_extract_agent'),
+    [END, 'scope_and_extract_agent']
+  )
+  .addEdge('scope_and_extract_agent', 'conflict_audit_agent')
+  .addEdge('conflict_audit_agent', 'verification_gate_agent')
+  .addConditionalEdges(
+    'verification_gate_agent',
+    (state: PipelineGraphState) =>
+      state.quoteFailedCount > 0 && state.retryCount < MAX_QUOTE_REPAIR_RETRIES
+        ? 'quote_repair_agent'
+        : 'gap_rec_scoring_agent',
+    ['quote_repair_agent', 'gap_rec_scoring_agent']
+  )
+  .addEdge('quote_repair_agent', 'verification_gate_agent')
+  .addEdge('gap_rec_scoring_agent', 'quality_gate_and_report_agent')
+  .addEdge('quality_gate_and_report_agent', END);
+
+export const compiledMultiAgentGraph = pipelineWorkflow.compile();
+
+/**
+ * 10-Agent Pipeline Orchestration Engine powered by @langchain/langgraph StateGraph
+ * Strictly adheres to Master Document Analysis & Recommendation Engine architecture.
+ */
+export async function executeMultiAgentPipeline(
+  analysis: DocumentAnalysisResult,
+  targetSubCriterion: string,
+  docRecord: DocumentRecord
+): Promise<MultiAgentPipelineResult> {
+  const finalState = await compiledMultiAgentGraph.invoke({
+    analysis,
+    targetSubCriterion,
+    docRecord,
+    isDemo: analysis.isDemoOrSynthetic,
+    totalPages: analysis.totalPages,
+    frameworkVersion: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)'
+  });
+
+  if (!finalState.finalResult) {
+    throw new Error('LangGraph pipeline completed without producing finalResult.');
+  }
+
+  return finalState.finalResult;
 }
