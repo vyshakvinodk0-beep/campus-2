@@ -9,6 +9,7 @@ const CriterionDetail = () => {
   const navigate = useNavigate();
   const [detail, setDetail] = useState(null);
   const [shapData, setShapData] = useState(null);
+  const [allShapData, setAllShapData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -44,12 +45,16 @@ const CriterionDetail = () => {
     setLoading(true);
     setError(null);
     try {
-      const [detRes, shapRes] = await Promise.all([
+      const [detRes, shapRes, allShapRes] = await Promise.all([
         criterionAPI.getSubDetail(code),
-        analyticsAPI.getShapExplanation(code)
+        analyticsAPI.getShapExplanation(code),
+        analyticsAPI.getAllShapExplanations().catch(() => ({ data: null }))
       ]);
       setDetail(detRes.data);
       setShapData(shapRes.data);
+      if (allShapRes?.data) {
+        setAllShapData(allShapRes.data);
+      }
     } catch (err) {
       console.error(`Failed to fetch detail for ${code}:`, err);
       setError(`Failed to load Sub-Criterion ${code} details.`);
@@ -202,6 +207,7 @@ const CriterionDetail = () => {
       {/* SHAP Explainable AI Feature Importance Visualizer */}
       <ShapVisualizer
         shapData={shapData}
+        allShapData={allShapData}
         selectedSub={code}
         onSelectSub={(nextCode) => navigate(`/sub-criterion/${nextCode}`)}
       />

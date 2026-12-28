@@ -513,7 +513,7 @@ export function evaluateDocumentReport(
     humanValidation: scoreBreakdown.humanValidation,
     docQuality: scoreBreakdown.docQuality,
     consistency: scoreBreakdown.consistency
-  }, 0.0, targetDoc.original_name);
+  }, 50.0, targetDoc.original_name);
 
   // Build Sub-Criterion Grouped Findings Cards strictly from evaluated metrics
   const subGroups: Record<string, GroundTruthMetric[]> = {};

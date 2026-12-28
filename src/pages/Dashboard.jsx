@@ -110,6 +110,8 @@ const Dashboard = ({ isDemoMode }) => {
   const [showFormulaModal, setShowFormulaModal] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState(null);
   const [liveShapData, setLiveShapData] = useState(null);
+  const [allShapData, setAllShapData] = useState(null);
+  const [selectedShapSub, setSelectedShapSub] = useState('1.1');
   const [adminRemindedIds, setAdminRemindedIds] = useState({});
 
   const handleAdminRemind = async (docId, targetRole) => {
@@ -128,12 +130,13 @@ const Dashboard = ({ isDemoMode }) => {
   const fetchDashboardData = async (docId = selectedDocId) => {
     setError(null);
     try {
-      const [ovRes, prioRes, fixRes, docsRes, shapRes] = await Promise.all([
+      const [ovRes, prioRes, fixRes, docsRes, shapRes, allShapRes] = await Promise.all([
         analyticsAPI.getOverview(docId),
         analyticsAPI.getPriorityActions(),
         analyticsAPI.getFixFirst(),
         documentAPI.list(),
-        analyticsAPI.getShapExplanation('1.1').catch(() => ({ data: null }))
+        analyticsAPI.getShapExplanation(selectedShapSub, docId).catch(() => ({ data: null })),
+        analyticsAPI.getAllShapExplanations(docId).catch(() => ({ data: null }))
       ]);
       if (ovRes.data) {
         setOverview({
@@ -150,6 +153,9 @@ const Dashboard = ({ isDemoMode }) => {
       }
       if (shapRes?.data) {
         setLiveShapData(shapRes.data);
+      }
+      if (allShapRes?.data) {
+        setAllShapData(allShapRes.data);
       }
     } catch (err) {
       console.error("Dashboard fetch error:", err);
@@ -1166,7 +1172,12 @@ const Dashboard = ({ isDemoMode }) => {
       </div>
 
       {/* 6. SIMPLE "WHY THIS RESULT?" (XAI) SECTION */}
-      <ShapVisualizer shapData={sampleShapData} />
+      <ShapVisualizer
+        shapData={allShapData?.[selectedShapSub] || sampleShapData}
+        allShapData={allShapData}
+        selectedSub={selectedShapSub}
+        onSelectSub={setSelectedShapSub}
+      />
 
       {/* 7. AI ANALYSIS PROCESS SECTION */}
       <AgentPipelineVisualizer onRetryAgent={handleRunAssessment} />

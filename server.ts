@@ -1893,6 +1893,7 @@ async function startServer() {
       ? subCriterion
       : null;
 
+    const SHAP_BENCHMARK_BASELINE = 50.0;
     if (!scFilter) {
       const subs = ['1.1', '1.2', '1.3', '1.4', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.7'];
       const out: Record<string, any> = {};
@@ -1900,7 +1901,7 @@ async function startServer() {
         const ev = scoped.evidence.filter(e => e.sub_criterion === sc);
         const cf = scoped.conflicts.filter(c => c.sub_criterion === sc);
         const f = resolveDocFactors(ev.length > 0 ? scoped.targetDocs : [], ev, cf);
-        out[sc] = computeExactShapley(f, 0.0, sc);
+        out[sc] = computeExactShapley(f, SHAP_BENCHMARK_BASELINE, sc);
       }
       return res.json(out);
     }
@@ -1908,7 +1909,7 @@ async function startServer() {
     const ev = scoped.evidence.filter(e => e.sub_criterion === scFilter);
     const cf = scoped.conflicts.filter(c => c.sub_criterion === scFilter);
     const f = resolveDocFactors(ev.length > 0 ? scoped.targetDocs : [], ev, cf);
-    return res.json(computeExactShapley(f, 0.0, scFilter));
+    return res.json(computeExactShapley(f, SHAP_BENCHMARK_BASELINE, scFilter));
   });
 
   app.get(['/api/analytics/audit-trail', '/api/audit-logs'], authMiddleware, (req: AuthenticatedRequest, res: Response) => {

@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { 
-  Sparkles, TrendingUp, TrendingDown, HelpCircle, BarChart3, 
+import {
+  Sparkles, TrendingUp, TrendingDown, HelpCircle, BarChart3,
   Layers, CheckCircle2, AlertTriangle, ArrowRight, ShieldCheck,
   Activity, Award, Compass, Eye
 } from 'lucide-react';
@@ -41,9 +41,8 @@ const DivergingTooltip = ({ active, payload }) => {
       <div className="bg-slate-900/95 text-white p-3.5 rounded-xl shadow-xl border border-slate-700 text-xs max-w-xs space-y-1.5 backdrop-blur-md">
         <div className="flex items-center justify-between gap-3 border-b border-slate-700 pb-1.5">
           <span className="font-bold text-slate-100">{data.name}</span>
-          <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
-            isPositive ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-          }`}>
+          <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${isPositive ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
+            }`}>
             {isPositive ? `+${data.shap_value.toFixed(1)}% Boost` : `${data.shap_value.toFixed(1)}% Gap`}
           </span>
         </div>
@@ -136,10 +135,10 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
     let negSum = 0;
 
     const formatted = items.map((item, idx) => {
-      const val = typeof item.shap_value === 'number' 
-        ? item.shap_value 
+      const val = typeof item.shap_value === 'number'
+        ? item.shap_value
         : (typeof item.value === 'number' ? (item.effect === 'Negative' ? -item.value : item.value) : 0);
-      
+
       if (val >= 0) posSum += val;
       else negSum += Math.abs(val);
 
@@ -147,8 +146,8 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
       const rawName = item.feature || item.feature_name || item.name || `Metric Component ${idx + 1}`;
       const name = rawName.replace(/_/g, ' ');
 
-      const desc = item.description || (val >= 0 
-        ? 'Verified statutory document and evidence artifact confirmed.' 
+      const desc = item.description || (val >= 0
+        ? 'Verified statutory document and evidence artifact confirmed.'
         : 'Missing or unverified statutory document penalty.');
 
       return {
@@ -162,7 +161,8 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
       };
     });
 
-    const base = Number(currentShap.base_value || currentShap.baseline_score || 72.0);
+    const rawBase = currentShap.base_value ?? currentShap.baseline_score;
+    const base = rawBase !== undefined && rawBase !== null ? Number(rawBase) : 50.0;
     const calculatedScore = Number((base + posSum - negSum).toFixed(1));
     const predicted = (currentShap.predicted_score !== undefined && Math.abs(Number(currentShap.predicted_score) - calculatedScore) <= 0.1)
       ? Number(currentShap.predicted_score)
@@ -179,12 +179,12 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
     };
   }, [currentShap, activeSub]);
 
-  // Comparison dataset across all 4 criteria
+  // Comparison dataset across all 11 sub-criteria
   const comparisonData = useMemo(() => {
     return SUB_CRITERIA_META.map(meta => {
       const info = (allShapData && allShapData[meta.code]) || (meta.code === activeSub ? currentShap : null);
-      const base = info?.base_value || meta.baseline;
-      const pred = info?.predicted_score || meta.predicted;
+      const base = info?.base_value ?? meta.baseline;
+      const pred = info?.predicted_score ?? meta.predicted;
       const netDelta = Number((pred - base).toFixed(1));
 
       return {
@@ -197,11 +197,11 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
     });
   }, [allShapData, currentShap, activeSub]);
 
-  // Compute domain bounds for the diverging horizontal chart
+  // Compute clean symmetric domain bounds for the diverging horizontal chart
   const maxAbsValue = useMemo(() => {
-    if (!chartData.length) return 10;
+    if (!chartData.length) return 20;
     const maxVal = Math.max(...chartData.map(d => Math.abs(d.shap_value)));
-    return Math.max(Math.ceil(maxVal) + 2, 8);
+    return Math.max(Math.ceil(maxVal / 10) * 10, 20);
   }, [chartData]);
 
   if (!currentShap && !shapData) {
@@ -247,11 +247,10 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
           <button
             type="button"
             onClick={() => setViewMode('diverging')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              viewMode === 'diverging'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${viewMode === 'diverging'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             <BarChart3 className="w-3.5 h-3.5 text-purple-600" />
             <span>Diverging Graph</span>
@@ -259,11 +258,10 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
           <button
             type="button"
             onClick={() => setViewMode('all-comparison')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              viewMode === 'all-comparison'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${viewMode === 'all-comparison'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             <Layers className="w-3.5 h-3.5 text-blue-600" />
             <span>All Sub-Criteria (1.1 - 2.7)</span>
@@ -271,11 +269,10 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
           <button
             type="button"
             onClick={() => setViewMode('ledger')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
-              viewMode === 'ledger'
-                ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${viewMode === 'ledger'
+              ? 'bg-white text-slate-900 shadow-xs border border-slate-200/60'
+              : 'text-slate-600 hover:text-slate-900'
+              }`}
           >
             <Eye className="w-3.5 h-3.5 text-emerald-600" />
             <span>Detailed Ledger</span>
@@ -291,22 +288,23 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
         </span>
         {SUB_CRITERIA_META.map((meta) => {
           const isSelected = activeSub === meta.code;
+          const tabRaw = allShapData?.[meta.code]?.predicted_score
+            ?? (meta.code === activeSub ? finalScore : undefined);
+          const tabLabel = tabRaw !== undefined && tabRaw !== null ? `${Number(tabRaw).toFixed(1)}%` : '--';
           return (
             <button
               key={meta.code}
               type="button"
               onClick={() => handleSubChange(meta.code)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer border ${
-                isSelected
-                  ? 'bg-purple-600 text-white border-purple-600 shadow-sm shadow-purple-200'
-                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer border ${isSelected
+                ? 'bg-purple-600 text-white border-purple-600 shadow-sm shadow-purple-200'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:text-slate-900'
+                }`}
             >
               <span>{meta.title}</span>
-              <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-extrabold ${
-                isSelected ? 'bg-purple-700/60 text-purple-100' : 'bg-slate-200/70 text-slate-600'
-              }`}>
-                {meta.predicted}%
+              <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-extrabold ${isSelected ? 'bg-purple-700/60 text-purple-100' : 'bg-slate-200/70 text-slate-600'
+                }`}>
+                {tabLabel}
               </span>
             </button>
           );
@@ -317,12 +315,12 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
-            1. Baseline Impact
+            1. Reference Baseline
           </span>
           <span className="text-xl font-black text-slate-900 mt-0.5 block">
             {baseScore.toFixed(1)}%
           </span>
-          <span className="text-[10px] text-slate-500">Uncalibrated institutional prior</span>
+          <span className="text-[10px] text-slate-500">Benchmark prior threshold</span>
         </div>
 
         <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
@@ -333,18 +331,18 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
           <span className="text-xl font-black text-emerald-800 mt-0.5 block font-mono">
             +{totalPositive.toFixed(1)}%
           </span>
-          <span className="text-[10px] text-emerald-700">From authenticated BoS & matrices</span>
+          <span className="text-[10px] text-emerald-700">Factors scoring above {baseScore.toFixed(0)}% benchmark</span>
         </div>
 
         <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-700 flex items-center gap-1">
             <TrendingDown className="w-3 h-3 text-rose-600" />
-            3. Evidence Penalties
+            3. Penalty Gaps Below Base
           </span>
           <span className="text-xl font-black text-rose-800 mt-0.5 block font-mono">
             {totalNegative > 0 ? `-${totalNegative.toFixed(1)}%` : '0.0%'}
           </span>
-          <span className="text-[10px] text-rose-700">Missing documentation deductions</span>
+          <span className="text-[10px] text-rose-700">Missing governance or evidence gaps</span>
         </div>
 
         <div className="p-3.5 rounded-xl bg-gradient-to-br from-purple-50 to-indigo-50 border border-purple-200">
@@ -387,7 +385,7 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                 Diverging Feature Attribution Graph — {subTitle}
               </span>
               <span className="text-[11px] text-slate-500">
-                Green bars extend rightward (+ impact); red bars extend leftward (- penalty from baseline 0.0%).
+                Green bars extend rightward (+ boost above {baseScore.toFixed(1)}% benchmark); red bars extend leftward (- penalty below {baseScore.toFixed(1)}% benchmark).
               </span>
             </div>
             <div className="flex items-center gap-4 text-xs font-bold">
@@ -407,12 +405,13 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
               <BarChart
                 layout="vertical"
                 data={chartData}
-                margin={{ top: 15, right: 35, left: 20, bottom: 10 }}
+                margin={{ top: 20, right: 35, left: 20, bottom: 10 }}
               >
                 <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
                 <XAxis
                   type="number"
                   domain={[-maxAbsValue, maxAbsValue]}
+                  ticks={[-maxAbsValue, -maxAbsValue / 2, 0, maxAbsValue / 2, maxAbsValue]}
                   tickFormatter={(val) => `${val > 0 ? '+' : ''}${val}%`}
                   tick={{ fontSize: 11, fill: '#64748b', fontWeight: 600 }}
                   stroke="#cbd5e1"
@@ -420,19 +419,19 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                 <YAxis
                   type="category"
                   dataKey="name"
-                  width={180}
+                  width={195}
                   tick={{ fontSize: 11, fill: '#1e293b', fontWeight: 600 }}
                   stroke="#cbd5e1"
                 />
                 <Tooltip content={<DivergingTooltip />} />
-                <ReferenceLine 
-                  x={0} 
-                  stroke="#475569" 
+                <ReferenceLine
+                  x={0}
+                  stroke="#475569"
                   strokeWidth={2}
-                  label={{ value: '0.0% Neutral', position: 'top', fill: '#475569', fontSize: 10, fontWeight: 700 }}
+                  label={{ value: baseScore > 0 ? `${baseScore.toFixed(0)}% Base (0.0)` : '0.0% Neutral', position: 'top', fill: '#475569', fontSize: 10, fontWeight: 700 }}
                 />
-                <Bar 
-                  dataKey="shap_value" 
+                <Bar
+                  dataKey="shap_value"
                   radius={[4, 4, 4, 4]}
                   barSize={20}
                 >
@@ -450,13 +449,12 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
           {/* Quick interactive feature summary list underneath graph */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
             {chartData.map((item, idx) => (
-              <div 
-                key={idx} 
-                className={`p-3 rounded-xl border text-xs space-y-1 transition-all ${
-                  item.isPositive 
-                    ? 'bg-emerald-50/40 border-emerald-200/80 hover:bg-emerald-50/70' 
-                    : 'bg-rose-50/40 border-rose-200/80 hover:bg-rose-50/70'
-                }`}
+              <div
+                key={idx}
+                className={`p-3 rounded-xl border text-xs space-y-1 transition-all ${item.isPositive
+                  ? 'bg-emerald-50/40 border-emerald-200/80 hover:bg-emerald-50/70'
+                  : 'bg-rose-50/40 border-rose-200/80 hover:bg-rose-50/70'
+                  }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-bold text-slate-900 truncate">
@@ -467,9 +465,8 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                     )}
                     <span className="truncate">{item.name}</span>
                   </div>
-                  <span className={`font-mono font-black text-xs shrink-0 ${
-                    item.isPositive ? 'text-emerald-700' : 'text-rose-700'
-                  }`}>
+                  <span className={`font-mono font-black text-xs shrink-0 ${item.isPositive ? 'text-emerald-700' : 'text-rose-700'
+                    }`}>
                     {item.isPositive ? `+${item.shap_value.toFixed(1)}%` : `${item.shap_value.toFixed(1)}%`}
                   </span>
                 </div>
@@ -515,19 +512,19 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                 margin={{ top: 20, right: 30, left: 10, bottom: 10 }}
               >
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                <XAxis 
-                  dataKey="label" 
+                <XAxis
+                  dataKey="label"
                   tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }}
                   stroke="#cbd5e1"
                 />
                 <YAxis 
-                  domain={[50, 100]} 
+                  domain={[0, 100]} 
                   tickFormatter={(v) => `${v}%`}
                   tick={{ fontSize: 11, fill: '#64748b' }}
                   stroke="#cbd5e1"
                 />
                 <Tooltip content={<ComparativeTooltip />} />
-                <Legend 
+                <Legend
                   wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }}
                 />
                 <Bar dataKey="Baseline" fill="#94a3b8" radius={[4, 4, 0, 0]} barSize={28} />
@@ -546,17 +543,15 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                   handleSubChange(cd.criterion);
                   setViewMode('diverging');
                 }}
-                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
-                  activeSub === cd.criterion 
-                    ? 'bg-purple-50 border-purple-300 ring-2 ring-purple-400/20' 
-                    : 'bg-white border-slate-200 hover:bg-slate-50'
-                }`}
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${activeSub === cd.criterion
+                  ? 'bg-purple-50 border-purple-300 ring-2 ring-purple-400/20'
+                  : 'bg-white border-slate-200 hover:bg-slate-50'
+                  }`}
               >
                 <div className="flex items-center justify-between text-xs font-bold text-slate-800">
                   <span>{cd.label}</span>
-                  <span className={`font-mono text-[11px] ${
-                    cd['Net Impact'] >= 0 ? 'text-emerald-700' : 'text-rose-700'
-                  }`}>
+                  <span className={`font-mono text-[11px] ${cd['Net Impact'] >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                    }`}>
                     {cd['Net Impact'] >= 0 ? `+${cd['Net Impact']}%` : `${cd['Net Impact']}%`}
                   </span>
                 </div>
@@ -599,11 +594,10 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                         <TrendingDown className="w-4 h-4 text-rose-600 shrink-0" />
                       )}
                       <span className="font-extrabold text-slate-900 text-sm">{item.name}</span>
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        item.isPositive 
-                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' 
-                          : 'bg-rose-100 text-rose-800 border border-rose-200'
-                      }`}>
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${item.isPositive
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-rose-100 text-rose-800 border border-rose-200'
+                        }`}>
                         {item.effect} Attribution
                       </span>
                     </div>
@@ -646,7 +640,7 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
       <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 text-xs text-slate-700 flex items-start gap-2.5">
         <HelpCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
         <p className="text-[11px] leading-relaxed">
-          <strong>Reviewer Note & Methodology:</strong> SHAP (SHapley Additive exPlanations) guarantees deterministic, game-theoretic credit attribution for each verified institutional document piece without black-box bias. Select any curriculum indicator (1.1, 1.2, 1.3, 1.4) or click "All Curricula" to review cross-indicator readiness for NAAC Criterion 1.
+          <strong>Reviewer Note &amp; Methodology:</strong> SHAP (SHapley Additive exPlanations) guarantees deterministic, game-theoretic credit attribution for each verified institutional document piece without black-box bias. Select any sub-criterion indicator (1.1–1.4 or 2.1–2.7) or click &ldquo;All Sub-Criteria (1.1 - 2.7)&rdquo; to review cross-indicator readiness across NAAC Criteria 1 &amp; 2.
         </p>
       </div>
     </div>

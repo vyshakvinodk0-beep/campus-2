@@ -2782,7 +2782,7 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
     humanValidation: humanGovernanceScore,
     docQuality: docQualityScore,
     consistency: consistencyScore
-  }, 0.0, targetSubCriterion || 'Criteria 1 & 2');
+  }, 50.0, targetSubCriterion || 'Criteria 1 & 2');
 
   const shapFeatures = exactShapley.feature_contributions.map((f: any) => ({
     feature: f.feature,

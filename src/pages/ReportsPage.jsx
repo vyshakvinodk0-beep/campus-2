@@ -6,7 +6,7 @@ import {
   CheckCircle2, AlertTriangle, Calculator, Layers, ExternalLink, XCircle
 } from 'lucide-react';
 import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell, ReferenceLine
 } from 'recharts';
 
 const ReportsPage = () => {
@@ -266,7 +266,7 @@ const ReportsPage = () => {
               <h3 className="text-sm font-extrabold text-slate-900">Score Derivation &amp; Exact 32-Subset Shapley Contributions</h3>
             </div>
             <p className="text-[11px] text-slate-500">
-              Formula: S = 0.35C + 0.25M + 0.20G + 0.10Q + 0.10K | Subsets evaluated: {reportData.exactShapley?.subsets_evaluated ?? 32} | Local accuracy error: {reportData.exactShapley?.efficiency_error ?? 0}
+              Formula: S = 0.35C + 0.25M + 0.20G + 0.10Q + 0.10K | Base ({reportData.exactShapley?.base_value ?? 50}%) + Boost (+{reportData.exactShapley?.total_positive_boost ?? 0}) - Penalty (-{reportData.exactShapley?.total_negative_penalty ?? 0}) = {reportData.exactShapley?.predicted_score ?? 0}% | Subsets: {reportData.exactShapley?.subsets_evaluated ?? 32} | Error: {reportData.exactShapley?.efficiency_error ?? 0}
             </p>
             {Array.isArray(reportData.exactShapley?.feature_contributions) && (
               <div className="h-56 w-full">
@@ -274,7 +274,8 @@ const ReportsPage = () => {
                   <BarChart data={reportData.exactShapley.feature_contributions} layout="vertical" margin={{ left: 20, right: 20 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                     <XAxis type="number" tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="feature" width={180} tick={{ fontSize: 11 }} />
+                    <YAxis type="category" dataKey="feature" width={190} tick={{ fontSize: 11 }} />
+                    <ReferenceLine x={0} stroke="#475569" strokeWidth={1.5} />
                     <Tooltip />
                     <Bar dataKey="shap_value" name="Shapley pts">
                       {reportData.exactShapley.feature_contributions.map((entry, idx) => (
