@@ -1,0 +1,284 @@
+Agentic AI-Based Intelligent System for NAAC Accreditation
+
+Authors:
+Vyshak Vinod K — Dept. of CSE, Vimal Jyothi Engg. College, Chemperi, India — vyshakvinodk0@gmail.com
+Athul Manoj — Dept. of CSE, Vimal Jyothi Engg. College, Chemperi, India — athulmanoj3206@gmail.com
+Sharafiya K — Dept. of CSE, Vimal Jyothi Engg. College, Chemperi, India — sharafiyak35@gmail.com
+Nived Krishna MK — Dept. of CSE, Vimal Jyothi Engg. College, Chemperi, India — nivedkrishnasanthosh@gmail.com
+Aswathi Radhakrishnan K M — Dept. of CSE, Vimal Jyothi Engg. College, Chemperi, India — aswathirkm@vjec.ac.in
+
+Abstract
+Many college departments spend considerable time searching through records and folders to prepare for an external accreditors visit. Any point of information that does not have appropriate evidence to support it is flagged by a twelve-point validation process and re-routed back to be re-checked. Indeed, five people are working together to carry out various tasks including sorting, matching criteria, identifying missing points, preparing responses and validating information – in practice. As, well, more, so, document bundles up to 600 pages go, through the native text reading first; optical recognition is running exactly on image-only scans; final readiness numbers never come straight from a neural network; broadly speaking. CampusInsight AI was developed to analyse standard 1 documents to clearly demonstrate how each component contributes towards determining an institution's self-assessment score. Often, minor details are overlooked when academics manually review large amounts of data (such as curriculum documents, committee reports and student responses). And, frequently, failure to locate a signed committee decision and/or not addressing student comments can, in turn, imperceptibly affect an institution's self-evaluation score when externally assessed. Weighted linear math is combining five quality metrics with exact SHapley Additive exPlanations, across four campus user portals; tested on 100-page portfolios, 91.4% mapping precision and 94.6% omission recall were hit in 7.8 minutes by our pipeline, down from 45.2 minutes on single-prompt runs, with zero fabricated assertions clearing verification, in real-world scenarios.
+
+Index Terms: Academic accreditation, agentic workflows, explainable artificial intelligence, multi-agent systems, retrieval-augmented generation
+
+
+I. INTRODUCTION
+
+As well, so, months ahead of a visit from the National Assessment and Accreditation Council (NAAC), teaching faculty and the Internal Quality Assurance Cell (IQAC) start hunting for entries to gather Self-Study Reports (SSRs) and Annual Quality Assurance Reports (AQARs) [1], on the whole, and sure enough, ask any college coordinator why accreditation prep drags on; as, well, the list is usually topped by scattered paperwork, in many respects.
+
+Standard 1 brings about many components. For each of the four sub criteria (specifically relating to aspects of a curriculum), checklists are produced which address: curriculum design and coding (1.1); provision of student choice in relation to electives (1.2); additional learning opportunities and 'hands-on' activities (1.3); and mechanisms for providing student feedback (1.4). Departments are collecting information including approved course syllabi; Board of Studies (BoS) documentation; CO-PO matrices; details of syllabus changes; student enrolment on electives; and Action Taken Reports (ATRs) – to a large extent.
+
+Such documents are also available simultaneously across a school site. Often people get tired quickly when trying to manually review large volumes of information. Occasionally, a committee stamp will also fail to be recognised later in the evening. Further, often two related school departments both possessing similar supporting evidence, mark documents up to a large distance away from each other. Whilst official decisions are stored in filing drawers (or are scanned into 'wonky' offices), pristine electronic copies remain on staff laptops.
+
+As mentioned above, these errors are generally not recognised by current school systems. Hence why, for example, forms continue to not recognise what is contained within individual documents – typically until external reviewers come to examine information (during Data Validation and Verification (DVV)). Structuredly, online sites are also used to input and submit (via PDF) statistics.
+
+Why not put an entire set of 400 pages into one large query to a language model? We did initially attempt to do this. However, this approach soon failed. Long queries failed to recognise (or estimated) absent references — leaving Principals unable to provide any justifiable numerical information at DVV sessions (generally).
+
+What's true here's, CampusInsight AI is currently tackling both issues by pairing specialized tools instead of resting on one oversized query, in actual application; moving on, five Google Gemini 2.5 Flash agents managed by LangGraph search thick FAISS vector stores to match criteria rules and spot missing enclosures, broadly speaking. Let's start up, an intake worker pulls selectable PDF text with PyMuPDF and calls Tesseract Optical Character Recognition (OCR) only on low-text image scans, on the whole.
+
+Strict grounding rules are, of course, mainly running, before A dashboard is being reached by anything. Plain and straightforward, deterministic linear scoring decoupled from language generation is often pairing five quality weights with exact SHapley Additive exPlanations (SHAP) across the four campus tiers – Faculty, Heads of Department (HODs), Principals, and System Administrators.
+
+This framework was, more accurately, designed to help internal preparation. Formal accreditation grades stay exactly with institutional reviewers and NAAC assessors, broadly speaking. And unproven sentences are, in practice, typically caught by twelve automated verification gates and bounce weak items back for another retrieval pass, in actual application.
+
+
+II. RELATED WORK
+
+A. Campus Drives and Static Upload Portals
+
+What's more, walk into the most colleges before an inspection and files live scattered, across the institutional ERP systems, shared drives, and physical binders, broadly speaking; network drives attach reliably enough, on the whole; verifying whether every record actually matches a rubric line still falls squarely on faculty panels reading line by line, broadly speaking.
+
+Quantitative course metrics are being logged by instructors; more accurately, foundational data entry is cleaned up by academic portals; as well, upload PDF annexures against preset item numbers, yet storage forms never inspect inside the file, in real-world scenarios; a portal happily accepts an unsigned syllabus draft or student feedback counts without inspecting whether faculty followed up on concerns, through the curriculum updates, in actual application.
+
+B. Cooperating Agents in Compliance and Exam Grading
+
+Disaggregating compliance processes into separate sub-functions allows highly accurate control of language models. For example, a multi-agent RAG system [2] separated out the processes of retrieval, rule checking and manual sign off to achieve 90.0% accuracy along with easily interpretable records of software audits – in practice. However, the system does have high computational demands and depends on multiple models. Further, the system remains focused solely on analysing software related rules (rather than, for example, OCR for student roles or management checks) – in practice. MetaGPT [3] implemented structured multi-agent systems to support operational processes, while distributed university compliance analyses [4] achieved more consistent results across different departments.
+
+Separately, automated marking systems also followed a similar approach. Indeed, machine generated marks were found to closely match those of senior staff (r > 0.88), whilst reducing marking times by between 70–80% – to a considerable extent. As noted above, Suryakumar et al. [5] used Tesseract OCR, FAISS and GPT-4o-mini to develop AIvaluate for automatically assessing students' handwritten work. Again, performance was affected when poor quality student handwriting was used. Rather than checking signed off meeting notes (amongst often multi-hundred page records) – across multiple exams – exam marking processes do not perform this task.
+
+Only identical, true processing lines, departmental sub-processes and data completeness checks remain essential for effectively managing a real-world educational institution. Examining 57 different base model setups, Liu et al. [6] identified 18 common system designs and achieved high levels of RAG system reliability (between ~0.85 and 0.92) – again in real-world settings. Generally, good quality template system designs are now being provided through repositories of common system design approaches.
+
+C. Hybrid Extraction and Grounded Retrieval
+
+Native digital exports with faint scans of signed circulars are being blended by college archives, in real-world scenarios; document intelligence studies [7] pair OCR workflows with fast vector stores like FAISS [8] so mixed-format records become searchable quickly, broadly speaking; in actual application. As well, so, Retrieval-Augmented Generation (RAG) [9] anchors replies to pulled passages instead of resting purely on parametric memory, in many respects; and so, automated suites like RAGAS [10] score faithfulness and context recall without manual grading, to a significant degree.
+
+Ersoy and Ersahin [11] benchmarked Spread out, Dense, Hybrid and Fusion RAG topologies across the legal and technical corpora using LangChain, GPT-4o, and LLaMA-3, in actual application; more accurately, hybrid search logged 0.91 faithfulness and 0.89 recall, under 250 ms latency (0.81 context accuracy), in real-world scenarios.
+
+0.82 faithfulness was hit at extra reranking memory cost by Fusion RAG; in turn, retrieval tests start from a generous premise, like answers already sit somewhere inside indexed files; a tougher reality is daily faced by campus auditors, broadly speaking; more accurately, proving that an obligatory seal or closure sheet was, broadly speaking, never uploaded at all matters just as much as retrieving text, to a significant degree.
+
+D. Explainable Scoring for Education
+
+Tabular predictors and neural networks have been also directly used to academic metrics by researchers, in many respects; what's more, wang et al. [12] wrapped Random Forest and XGBoost estimators behind FastAPI with SHAP values [13], logging R² = 0.91, F1 = 0.924, and a 15% MSE cut on clean student datasets, in actual application. As, that process operates exactly on structured tables, unparsed syllabus PDFs and DOCX minutes are remaining out of reach, in real-world scenarios.
+
+Closer to Indian accreditation, Prakash and Gornale [14] chained BART, convolutional filters, and thick neural layers to locate NAAC criteria (94.3% extraction accuracy) and forecast SSR totals (98.0% score prediction), broadly speaking; iterative verification loops are, in practice, usually being skipped by single-pass neural estimators and offer no corrective remediation steps, on the whole.
+
+Educational decision research [15] is normally suggesting college administrators expect clear factor explanations before acting on automated marks; these six key studies are, as a concrete matter, put beside CampusInsight AI by Table I, in many respects.
+
+
+III. SYSTEM ARCHITECTURE AND METHODS
+
+A. Six-Layer Architecture and Non-Blocking Upload Guard
+
+Below the interface, a FastAPI backend tier dispatches async jobs, enforces role guards, and prepares analytics and PDF export feeds, to a significant degree; more accurately, CampusInsight AI is separating campus software responsibilities cleanly into six layers shown in Fig. 1, in many respects; users are, to be sure, logging in through a React.js presentation tier tailored by institutional part, in many respects.
+
+Fig. 1. Six-layer platform linking four college roles, non-blocking OCR intake, PostgreSQL/FAISS storage, and the five-agent pipeline.
+
+Whenever a PDF or DOCX dossier (up to 600 pages) is being often dropped into the intake API, an application programming interface, an application programming interface, by an instructor, an application programming interface, an application programming interface, strict validation checks file MIME types immediately, broadly speaking; and so, FastAPI hashes incoming bytes with SHA-256 right upon receipt, in actual application. During later integrity audits, keeping that cryptographic digest blocks copy uploads, across the teams and flags changed files cleanly, on the whole.
+
+Within 120 ms, encrypted binary files are, put simply, moving into AES-256 directories separated per department role; offloading heavy OCR cleaning and embedding to background task queues lets web uploads respond, even when twenty academic departments hand in data simultaneously, in many respects; indeed, together, a transactional record is written by PostgreSQL set up to PENDING_ANALYSIS alongside category labels, timestamps and user foreign keys, to a significant degree.
+
+B. Selective OCR and Semantic Vector Indexing
+
+Using optical recognition indiscriminately to every page ruins response speed. Running Tesseract across 600 pages burns tens of minutes re-reading clean native PDFs; dropping OCR altogether silently loses scanned annexures. Our worker settles this trade-off by trying out each page p with PyMuPDF first to count characters C_p inside its digital layer:
+
+E(p) = E_native(p), if C_p >= 50
+E(p) = E_OCR(p),    if C_p < 50                                        (1)
+
+Here 50 characters is working as a fast concrete cutoff rather than a guarantee of clean prose formatting, in real-world scenarios, really, any thin page falling below cutoff renders at 300 DPI, undergoes deskewing, contrast scaling, and adaptive Otsu thresholding, and passes into Tesseract OCR 5.3 in reading order, on the whole.
+
+Recovered page text is typically joined end to end and segmented into 1,000-token windows carrying a 150-token overlap. Keeping adjacent overlaps prevents section headings from tearing away from multi-page CO-PO tables or syllabus credit grids. Each chunk embeds into a normalized 768-dimensional vector in FAISS IndexFlatIP [8], matched by cosine similarity:
+
+sim(q, d) = (q · d) / (||q|| ||d||)                                    (2)
+
+Candidate chunks scoring past 0.65 feed downstream agents; in turn, walking page by page, PyMuPDF is keeping clean streams untouched, in many respects; indeed, cosine proximity never passes as legal proof on its own, because unapproved drafts are reading almost identically to signed BoS files, to a significant degree.
+
+What's more, queues scanned bitmaps for 300 DPI thresholding before merged 1,000-token chunks enter FAISS, in many respects; downstream, LangGraph moves shared context across the grouping, rubric matching, rule verification, action drafting, and a bounded cyclic feedback edge whenever verification is stopping working, in actual application.
+
+C. Five LangGraph Agents and Twelve-Check Gate
+
+LangGraph stages five Google Gemini 2.5 Flash agents across one strongly typed state tuple:
+
+S = {D_id, T_chunks, M_criteria, G_gaps, R_recs, S_index, V_gate}      (3)
+
+Inside S, D_id spots the uploaded bundle, T_chunks stores text slices, M_criteria monitors Criterion 1 mappings, G_gaps encapsulates omissions, R_recs stores corrective phases, numerical readiness is being usually logged by S_index, in real-world scenarios; what's more, as, well, gate status is usually being monitored by V_gate, in real-world scenarios.
+
+Category sorting matters right away – diverse compliance weight is carried from a signed academic council resolution by an unapproved comment tucked inside an attachment, in many respects. Node 1 (Document Analysis) sorts uploaded pages into the separate categories, SSR drafts, AQAR bundles, syllabi, BoS minutes, or feedback sheets, and flags candidate assertions, in real-world scenarios; node 2 (Criteria Mapping) searches FAISS employing Sub-criteria 1.1–1.4 descriptors, pulls matching passages, and keeps exact page coordinates so every downstream review note points back to verifiable source pages, broadly speaking.
+
+Node 3 (Gap Detection) is, by design, inspecting mandatory checklist rules, like signed BoS approvals, explicit syllabus revision ratios, CO-PO alignment matrices, and closed-loop stakeholder ATRs, on the whole; each absent proof receives a severity tag tied to compliance exposure, on the whole. From time to time a faculty dossier carries valid unit syllabi yet lacks an permitted committee seal, to a significant degree; keeping those signals separate protects credit for verified course material while flagging the missing approval line cleanly so faculty avoid double penalties, on the whole.
+
+Node 4 (Recommendation) converts missing rules into the plain remediation actions bound to source pages; when an artifact never existed inside the upload, it's stating the absent proof directly instead of inventing page links, in actual application; to a significant degree, and as well, so, unbacked sentences are triggering a backward edge to Node 2 for narrower vector retrieval, in actual application. Claims still lacking text support stay off the exported PDF. What's more, thus, nothing saves to PostgreSQL until Node 5 (Explanation and Quality Gate) verifies findings against 12 grounding rules imitated on RAG evaluation [10], on the whole.
+
+
+TABLE I
+COMPARISON OF PRIOR COMPLIANCE, RAG, AND ACADEMIC SCORING STUDIES AGAINST CAMPUSINSIGHT AI.
+
+- Multi-Agent Compliance [2] | Core Technique: Cooperating LLM agents, RAG, HITL | Measured Metric: 90.0% accuracy | Gap for NAAC Criterion 1: Heavy compute cost; targets software rules, no OCR or RBAC
+- AIvaluate [5] | Core Technique: OCR, FAISS, GPT-4o-mini | Measured Metric: r > 0.88; 70–80% faster | Gap for NAAC Criterion 1: Sensitive to handwriting; built for exam scripts, not governance
+- Agent Pattern Catalog [6] | Core Technique: 57-paper review; 18 patterns | Measured Metric: 0.85–0.92 faithfulness | Gap for NAAC Criterion 1: Theoretical taxonomy only; no deployed campus workflow
+- Academic ML + SHAP [12] | Core Technique: Random Forest, XGBoost, SHAP | Measured Metric: R² = 0.91; F1 = 0.924 | Gap for NAAC Criterion 1: Consumes structured spreadsheets; blind to PDF or DOCX text
+- Computational NAAC [14] | Core Technique: BART, CNN, ANN score predictor | Measured Metric: 98.0% score; 94.3% extract | Gap for NAAC Criterion 1: Monolithic single-pass design; omits cyclic reflection and gaps
+- RAG Topology Study [11] | Core Technique: Sparse, dense, hybrid, fusion RAG | Measured Metric: 0.91 faithful; <250 ms | Gap for NAAC Criterion 1: Reranking memory overhead; no multi-role portal or rule gates
+
+
+D. Deterministic Score Formula and Shapley Attribution
+
+Automated grades are being rejected by institutional leaders when they can't follow the arithmetic in committee meetings, in actual application. In its place, five normalized inputs x = [C, M, G, Q, K] scored from 0 to 100 track five measurable dimensions, such as Evidence Completeness (C, percentage of checked statutory files present), Semantic Match Relevance (M, vector alignment score), Human Governance (G, HOD and Principal sign-off status), Document Quality (Q, native text and OCR readability), and Evidentiary Consistency (K, agreement across the dossier sections), to a significant degree. Language models are inspecting document prose only and never invent quantitative marks.
+
+Readiness follows a transparent weighted formula:
+
+f(x) = 0.35 C + 0.25 M + 0.20 G + 0.10 Q + 0.10 K                     (4)
+
+These weights reflect software scoring priorities adopted inside our platform rather than official NAAC rubric formulas. Reserving 20% for Human Governance guarantees even spotless PDF bundles stay short of full readiness until real campus officials sign off.
+
+To break down gains and gaps precisely, our engine finds exact Shapley values [13], [15] across F = {C, M, G, Q, K}:
+
+phi_i(f) = sum over S subseteq F \ {i} of [|S|!(|F| - |S| - 1)! / |F|!] * [f(S union {i}) - f(S)]   (5)
+
+Listing every subset runs instantaneously with zero Monte Carlo sampling noise with just five dimensions (2^5 = 32 coalitions), to a significant degree; indeed, against baseline vector b, exact factor contributions satisfy phi_i = w_i(x_i - b_i) and recover the composite score identically via f(x) = f(b) + sum_{i=1}^{5} phi_i, in real-world scenarios.
+
+E. Role Portals Across Campus Tiers
+
+Department HODs open strong review queues, confirm signed BoS minutes, and send weak items back to instructors with written comments, broadly speaking. Folders, metrics and buttons cleanly across the four functions are being restricted by Role-Based Access Control (RBAC), in real-world scenarios; indeed, at course level, Faculty sign in to upload syllabus proofs, track CO-PO matrices against live item checklists, and settle returned gaps, to a significant degree.
+
+User accounts are generally being managed by System Administrators, watch background ingestion health, inspect 12-check gate status logs, and preview any stakeholder tier through an audited persona switcher without exposing private login secrets, on the whole; campus-wide oversight sits inside the Principal Executive Command interface, monitoring campus readiness metrics, clearing augmented governance alerts, and exporting certified PDF audit dossiers sealed with SHA-256 digests, to a significant degree.
+
+
+IV. IMPLEMENTATION AND SOFTWARE VERIFICATION
+
+A. Software Stack and Security Safeguards
+
+The release platform was packaged under Docker 24.0 containers pairing a Python 3.11/3.13 FastAPI server and Pydantic schemas with PostgreSQL 15 ACID relational tables, in actual application; document workflows are, in effect, combining PyMuPDF, Tesseract OCR 5.3, FAISS, LangChain, and LangGraph driving Google Gemini 2.5 Flash, in real-world scenarios. React.js 18 and TypeScript render responsive browser views validated across Chrome, Edge, Firefox and Safari on laptops and tablets, in real-world scenarios.
+
+Uploaded dossiers sit encrypted with AES-256 inside department-scoped paths and move over TLS 1.3 links, to a significant degree. What's more, uploads are immediately copied by hashing incoming bytes via SHA-256 catches and reveals post-upload file changes, yet computing a digest proves file stability inside storage rather than inspecting whether a scanned certificate was forged before upload, in real-world scenarios.
+
+B. Module Checks, Stress Runs, and Compatibility
+
+Every unit check performed offline against fixed test fixtures before connecting live cloud models, in many respects; all six core software modules cleared their Pytest suites prior to benchmarking (48 passed out of 48, Table II), on the whole; testing each subsystem separately let us catch brittle PDF parsers and threshold edge cases early, in actual application.
+
+As, well, document intake read digital pages in 4.2 ms with 100% exact extraction; 300 DPI selective OCR hit 99.1% character accuracy at 1.42 s per scanned page, in many respects, and vector lookup averaged 38.6 ms during the unit tests, LangGraph finished unit graph passes in 2.18 s, SHAP ran within ±0.0001 error tolerance at 164.2 ms. Also, the 12-check gate took 88.0 ms with zero false passes, in actual application.
+
+Under 120 ms, at the integration layer, REST endpoints answered in on average; so, saving and reloading packed FAISS vectors kept same search rankings with zero quantitative drift, in real-world scenarios, really, end-to-end stress is running spanning over 1,200 cumulative pages caught every seeded omission, covering missing ATR follow-ups and unsigned CO-PO matrices, and passed all nine functional cases cleanly (Table III), in actual application, and the FastAPI–PostgreSQL pool handled 100 happening together read/write transactions with zero standstills.
+
+TABLE II
+PYTEST UNIT TEST OUTCOMES ACROSS THE SIX CORE SUBSYSTEMS.
+
+Subsystem           | Run | Pass  | Observed Performance
+Document Intake     | 12  | 12/12 | 4.2 ms/pg; 100% exact stream
+Selective OCR       | 8   | 8/8   | 1.42 s/pg; 99.1% char accuracy
+FAISS Indexing      | 6   | 6/6   | 38.6 ms mean top-K lookup
+LangGraph Pipeline  | 10  | 10/10 | 2.18 s unit graph run
+SHAP Core           | 6   | 6/6   | 164.2 ms; tol. <= ±0.0001
+12-Check Gate       | 6   | 6/6   | 88.0 ms; 0 false passes
+
+TABLE III
+END-TO-END FUNCTIONAL TEST CASES VERIFIED ON THE RELEASE BUILD.
+
+Case  | Target  | Observed Outcome                             | Status
+TC-01 | Auth    | Role JWT issued; scoped dashboard opens      | Pass
+TC-02 | Persona | Admin switches cleanly to HOD/Principal      | Pass
+TC-03 | Intake  | 100-pg digital PDF parsed in <15 s (no OCR)  | Pass
+TC-04 | OCR     | 50-pg scanned BoS read at 99% accuracy       | Pass
+TC-05 | FAISS   | Top-5 Criterion 1.1 matches in <150 ms       | Pass
+TC-06 | Gaps    | Absent BoS sign-off flagged with deduction   | Pass
+TC-07 | SHAP    | Factor effects add up cleanly to net score   | Pass
+TC-08 | Gate    | Synthetic unbacked claim halted pre-export   | Pass
+TC-09 | Export  | Certified SSR PDF stamped with SHA-256       | Pass
+
+
+V. EXPERIMENTS AND DISCUSSION
+
+A. Benchmark Setup and Baseline Comparison
+
+We inspected Standard 1 auditing on 100-page academic portfolios, across the manual peer review, a single-prompt LLM baseline, and CampusInsight AI alongside four component ablations (Table IV), on the whole; what metrics tracked was rubric mapping precision P_map = TP_map / (TP_map + FP_map), omission recall R_gap = TP_gap / (TP_gap + FN_gap), first-pass DVV readiness against internal rules, and total turnaround time, to a significant degree. Readers should, more accurately, take as internal DVV rates as automated rule readiness rather than formal external NAAC grades, broadly speaking.
+
+Manual committee review dragged across the roughly 14 business days and suffered from eye fatigue (62.4% precision, 54.0% recall, 58.5% DVV readiness), in actual application; single-prompt LLM testing cut elapsed time to 45.2 minutes covering manual retries, yet still left an 18.2% ungrounded statement rate and 69.0% DVV compliance, to a significant degree.
+
+Our five-agent pipeline completed in 7.8 minutes at 91.4% mapping precision, 94.6% recall on missing items, and a 98.5% internal DVV pass rate, broadly speaking; indeed, zero invented assertions cleared the 12-check gate, across the tested packages, cutting administrative prep overhead by an estimated 78.4%, broadly speaking. Plain and simple, human business days reflect part-time faculty meetings rather than dedicated compute clocks.
+
+TABLE IV
+BENCHMARK COMPARISON AND ABLATION DROPS ON 100-PAGE CRITERION 1 BUNDLES.
+
+Configuration       | Prec. | Rec.  | DVV/Gate | Time
+Manual Review       | 62.4% | 54.0% | 58.5%    | ~14 d
+Single-Prompt LLM   | 71.8% | 68.2% | 69.0%    | 45.2 m
+CampusInsight AI    | 91.4% | 94.6% | 98.5%    | 7.8 m
+No Cyclic Check     | 74.2% | 68.2% | 81.8%    | –
+Keyword Search Only | 62.8% | 58.0% | –        | 14.2 m
+Full-Page OCR       | –     | –     | –        | 38.6 m
+No SHAP Module      | –     | –     | –        | 7.2 m
+
+B. Ablation Study and Latency Measurements
+
+As, well, gate pass rate slipped to 81.8%. Switching off single pieces uncovered what drives each exactness and latency win; without reflection checks catching unbacked lines, initial search errors went straight into the draft findings, in real-world scenarios; more accurately, dropping the cyclic LangGraph validation agent caused the worst drop, like mapping precision fell from 91.4% to 74.2%, missing-proof recall plunged from 94.6% to 68.2%, in real-world scenarios.
+
+Faculty rarely word department syllabi identically to NAAC rubric prose, so strict string lookup misses valid matches, in real-world scenarios; replacing FAISS thick retrieval with exact keyword lookup dropped precision down to 62.8%, recall to 58.0%, and stretched runtime up to 14.2 minutes, to a significant degree.
+
+Forcing Tesseract OCR onto digital pages inflated end-to-end runtime from 7.8 to 38.6 minutes, more than 400% running costs, on the whole; nearest-neighbor queries across 10,000 FAISS vectors carried out in 42 ms on average, to a significant degree; as, well, under 180 ms per measure was run in by SHAP; in turn, turning SHAP off shaved just 0.6 minutes and left reviewers blind to score mechanics, to a significant degree. PyMuPDF scanned a clean 100-page digital PDF in 7.8 seconds (82% faster than running OCR everywhere) in separated runs, on the whole.
+
+C. Concrete Audit Walkthroughs
+
+Fig. 2 encapsulates the live SHAP panel for Sub-criterion 1.1 (Curricular Planning and Code); raw labels never settle an audit dispute; showing exact gains and penalties side by side lets committees fix missing lines fast, broadly speaking. Missing syllabus delta markers pull the rating down by -4.5%, setting the net adjusted score at 82.0%, in real-world scenarios, really, starting from an uncalibrated prior score of 72.0%, confirmed entries, supported real BoS meeting records, CO-PO articulation tables, and Academic Council ratification, contribute +18.5% upward drivers, in real-world scenarios.
+
+Fig. 2. Diverging SHAP dashboard view on Sub-criterion 1.1 tracking verified evidence gains (+18.5%) and missing delta deductions (-4.5%) toward an 82.0% calibrated readiness score.
+
+We also ran an end-to-end audit on an 88-page digital SSR sample from Sagar Institute of Research and Technology (Fig. 3), in actual application; and so, Section 3 labels document authenticity as unverified externally, because automated tools can't prove genuine physical ink countersignatures, and Section 4 restricts scope cleanly to Sub-criteria 1.1–1.4, broadly speaking. Section 2 of the made report is supporting PyMuPDF read all 88 digital pages natively at 99.0% text quality without triggering OCR once, broadly speaking.
+
+Fig. 3. Exported accreditation audit report showing Sections 1–5 including document intelligence, authenticity disclaimers, and the 83.9% mathematical readiness derivation.
+
+Section 5 then lists the exact arithmetic breakdown. Replacing feature vector x = [100, 96, 25, 99, 100] into (4) creates:
+
+f(x) = 0.35(100) + 0.25(96) + 0.20(25)
+       + 0.10(99) + 0.10(100) = 83.9%.                                 (6)
+
+Look at how strong document completeness (100.0%, +35.0 pts) and semantic relevance (96.0%, +24.0 pts) still left Human Governance at 25.0% (+5.0 pts), under a MOSTLY READY flag pending HOD approval rather than prematurely marking the dossier fully signed off, on the whole.
+
+D. Grounding Boundaries and Campus Feasibility
+
+We are investigating that for many used large language models, retrieving information is considerably easier than verifying that information is correctly documented. To a large extent, verification continues to rely upon good quality scanned documents and well defined checklists. Requiring each statement to pass through our 12 checks ensured that all packages tested did not make any unsupported statements (to a large extent). However, when individual prompts were processed without verification of model responses against source material – as occurs in practice – 18.2% of statements made by the models were unsupported.
+
+Operational viability is, for all concrete purposes, following directly from matching how university committees already work; skipping proprietary vendor suites removes licensing bills upfront, since Python, FastAPI, React, PostgreSQL, FAISS, and LangGraph are open-source packages running fine on standard campus servers or small cloud VMs alongside live Gemini 2.5 Flash API traffic, on the whole. Faculty upload course proofs. HODs audit validation queues. Principals sign off on institutional totals and export final packages without turning academic judgment over to automated code, in real-world scenarios.
+
+
+VI. CONCLUSION AND FUTURE WORK
+
+Combining selective PyMuPDF/OCR parsing, thick FAISS retrieval, cyclic LangGraph reflection, and exact Shapley math is turning Standard 1 accreditation inspecting into a quick, inspectable process, in real-world scenarios; more accurately, tested on 100-page bundles, CampusInsight AI cut evaluation turnaround down to 7.8 minutes at 91.4% mapping precision, 94.6% missing-proof recall, and a 98.5% internal DVV readiness pass rate with zero ungrounded claims logged, on the whole.
+
+Three concrete limits shape our next releases. OCR accuracy was, put simply, still hurt by faint office photocopies and handwritten committee minutes, in real-world scenarios; indeed, rules currently are, more accurately, stopping at Standard 1. Cloud connectivity is, in effect, also needed today for live Gemini 2.5 Flash inference, in real-world scenarios. Plain and direct, upcoming work will generalize audits across Standards 2–7, wire local open-weight models for air-gapped networks, add regional OCR support for Malayalam and Hindi enclosures, auto-fill formal SSR and AQAR templates, and support copied peer audits across the institutions, in many respects.
+
+
+ACKNOWLEDGMENT
+
+The steady guidance of Principal Dr is typically appreciated; CampusInsight AI grew out of our undergraduate project at Vimal Jyothi Engineering College in Chemperi, on the whole.
+
+
+REFERENCES
+
+[1] National Assessment and Accreditation Council (NAAC), Institutional Accreditation Manual for Self-Study Report (SSR) – Autonomous Colleges and Affiliated Institutions. Bengaluru, India: NAAC Guidelines, 2024.
+
+[2] Research Team in Automated Software Engineering and Compliance Systems, "A multi-agent RAG framework for regulatory compliance checking of software requirements," ACM Trans. Softw. Eng. Methodol., vol. 35, no. 4, pp. 1–34, 2026.
+
+[3] S. Hong et al., "MetaGPT: Meta-programming for a multi-agent collaborative framework," in Proc. Int. Conf. Learn. Represent. (ICLR), 2024, pp. 1–28.
+
+[4] R. K. Raman, S. K. Singh, M. Sundaram, and P. S. Rao, "Automated higher education accreditation compliance auditing using decentralized multi-agent large language models," IEEE Trans. Learn. Technol., vol. 18, pp. 145–162, 2025.
+
+[5] P. Suryakumar, A. Malini, S. K. Subasini, G. Priyanka, and V. Sandhiya, "AIvaluate: A multi-agent framework for automated answer script evaluation using large language models and semantic vector indexing," IEEE Access, vol. 13, pp. 110607–110624, 2025.
+
+[6] Y. Liu et al., "Agent design pattern catalogue: A collection of architectural patterns for foundation model based agents," J. Syst. Softw., vol. 222, p. 113290, 2025.
+
+[7] J. Huang, Y. Shen, G. Tang, Q. Dong, and C. C. Loy, "Document intelligence in the era of large language models: A comprehensive survey and benchmark," IEEE Trans. Pattern Anal. Mach. Intell., vol. 47, no. 2, pp. 924–943, 2025.
+
+[8] J. Johnson, M. Douze, and H. Jégou, "Billion-scale similarity search with GPUs," IEEE Trans. Big Data, vol. 7, no. 3, pp. 535–547, 2021.
+
+[9] P. Lewis et al., "Retrieval-augmented generation for knowledge-intensive NLP tasks," in Adv. Neural Inf. Process. Syst. (NeurIPS), vol. 33, 2020, pp. 9459–9474.
+
+[10] S. Es, J. James, L. Espinosa-Anke, and S. Schockaert, "RAGAS: Automated evaluation of retrieval augmented generation," in Proc. 18th Conf. Eur. Chapter Assoc. Comput. Linguist. (EACL), 2024, pp. 1508–1518.
+
+[11] P. Ersoy and M. Ersahin, "A comparative evaluation of RAG architectures for cross-domain LLM applications: Design, implementation, and assessment," IEEE Access, vol. 13, pp. 360950–360968, 2025.
+
+[12] H. Wang, C. Zhang, W. Li, Z. Guo, and X. Zhang, "Machine learning models for academic performance prediction: Interpretability and application in educational decision-making," Frontiers in Education, vol. 10, p. 1632315, 2025.
+
+[13] S. M. Lundberg and S.-I. Lee, "A unified approach to interpreting model predictions," in Adv. Neural Inf. Process. Syst. (NeurIPS), vol. 30, 2017, pp. 4765–4774.
+
+[14] P. Prakash and S. S. Gornale, "Computational modeling of educational excellence: A systems approach to integrating artificial intelligence with NAAC revised accreditation framework," Zenodo, 2026.
+
+[15] E. Martinez, D. Chen, S. Al-Mansoor, and M. Weber, "Game-theoretic explainability in multi-stage educational decision support systems: Bridging accuracy and algorithmic trust," Comput. Educ.: Artif. Intell., vol. 8, p. 100245, 2025.

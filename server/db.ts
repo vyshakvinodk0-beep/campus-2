@@ -1,9 +1,12 @@
 import bcrypt from 'bcryptjs';
+import { persistence } from './persistence';
 
 export interface User {
   id: number;
   email: string;
   hashed_password?: string;
+  security_question?: string;
+  security_answer_hash?: string;
   full_name: string;
   role: 'Administrator' | 'Principal' | 'HOD' | 'Faculty';
   department: string;
@@ -59,6 +62,8 @@ export interface GapItem {
   why_flagged_reason?: string;
   priority_reason?: string;
   source_document_id?: number;
+  owner_id?: number;
+  department?: string;
   source_page_numbers?: string;
   created_at: string;
   // Deduplication & 6-question fields
@@ -85,6 +90,8 @@ export interface RecommendationItem {
   why_flagged_reason?: string;
   priority_reason?: string;
   source_document_id?: number;
+  owner_id?: number;
+  department?: string;
   source_page_numbers?: string;
   shap_explanation_json?: any;
   action_items?: string[];
@@ -132,6 +139,8 @@ export interface DocumentRecord {
   processing_progress?: number;
   current_page_processing?: number;
   user_id?: number;
+  department?: string;
+  shared_with_user_ids?: number[];
   file_hash?: string;
   text_quality_score: number;
   ocr_quality_score: number;
@@ -161,10 +170,12 @@ export interface DocumentRecord {
 export interface EvidenceItem {
   id: number;
   document_id: number;
+  owner_id?: number;
+  department?: string;
   sub_criterion: string;
   metric_id: string;
   evidence_text: string;
-  page_number: number;
+  page_number: number | null;
   confidence: number | null;
   relevance_status: string;
   evidence_status?: string;
@@ -183,6 +194,9 @@ export interface EvidenceItem {
 
 export interface DocumentConflict {
   id: number;
+  source_document_id?: number;
+  owner_id?: number;
+  department?: string;
   sub_criterion: string;
   metric_id: string;
   conflict_title: string;
@@ -285,6 +299,24 @@ export interface ScoreBreakdown {
   components: ScoreComponentExplanation[];
 }
 
+export function syncGovernanceQualityGate(doc: DocumentRecord | undefined, checks: any[]): any[] {
+  if (!doc || !Array.isArray(checks) || checks.length === 0) return checks || [];
+  const hasRealHash = Boolean(doc.file_hash && doc.file_hash.length === 64);
+  const hodLabel = doc.hod_validated ? 'Approved' : 'Pending';
+  const principalLabel = doc.principal_validated ? 'Approved' : 'Pending';
+
+  return checks.map((chk: any) => {
+    if (chk.checkNumber !== 12) return chk;
+    const status = !hasRealHash
+      ? 'FAIL'
+      : (doc.hod_validated && doc.principal_validated ? 'PASS' : 'WARNING');
+    const details = !hasRealHash
+      ? 'Missing SHA-256 document integrity digest.'
+      : `SHA-256 verified (${doc.file_hash!.slice(0, 12)}...). HOD: ${hodLabel}, Principal: ${principalLabel}.`;
+    return { ...chk, status, details };
+  });
+}
+
 export function calculateDeterministicScore(params: {
   completeness?: number;
   relevance?: number;
@@ -300,7 +332,7 @@ export function calculateDeterministicScore(params: {
 }): ScoreBreakdown {
   const completeness = params.completeness !== undefined ? params.completeness : 0.0;
   const relevance = params.relevance !== undefined ? params.relevance : 0.0;
-  
+
   let humanValidation = 0;
   if (params.human_validation_score !== undefined) {
     humanValidation = params.human_validation_score;
@@ -426,7 +458,9 @@ class DatabaseStore {
   inbox: InboxMessage[] = [];
   auditLogs: AuditLog[] = [];
   analysisRuns: AnalysisRun[] = [];
-  otpStore: Map<string, { code: string; expiresAt: number; purpose: string }> = new Map();
+  otpStore: Map<string, { code_hash: string; expiresAt: number; purpose: string; attempts: number }> = new Map();
+  docPages: Map<number, Array<{ pageNumber: number; text: string }>> = new Map();
+  qualityGates: Map<number, any> = new Map();
   systemConfig: SystemConfig = {
     ocr: {
       engine: 'Tesseract OCR v5.3 + Vision Hybrid',
@@ -463,41 +497,114 @@ class DatabaseStore {
 
   constructor() {
     this.seed();
+    this.loadFromPersistence();
+  }
+
+  private recomputeSequences() {
+    const maxId = (arr: Array<{ id?: number }>) => arr.reduce((m, x) => Math.max(m, Number(x.id || 0)), 0);
+    this.userSeq = maxId(this.users) + 1;
+    this.metricSeq = maxId(this.metrics) + 1;
+    this.analysisSeq = maxId(this.analyses) + 1;
+    this.gapSeq = maxId(this.gaps) + 1;
+    this.recSeq = maxId(this.recommendations) + 1;
+    this.docSeq = maxId(this.documents) + 1;
+    this.evSeq = maxId(this.evidence) + 1;
+    this.conflictSeq = maxId(this.conflicts) + 1;
+    this.inboxSeq = maxId(this.inbox) + 1;
+    this.auditSeq = maxId(this.auditLogs) + 1;
+  }
+
+  public nextId(table: 'user' | 'doc' | 'ev' | 'gap' | 'rec' | 'conflict' | 'inbox' | 'audit'): number {
+    switch (table) {
+      case 'user': return this.userSeq++;
+      case 'doc': return this.docSeq++;
+      case 'ev': return this.evSeq++;
+      case 'gap': return this.gapSeq++;
+      case 'rec': return this.recSeq++;
+      case 'conflict': return this.conflictSeq++;
+      case 'inbox': return this.inboxSeq++;
+      case 'audit': return this.auditSeq++;
+    }
+  }
+
+  public loadFromPersistence() {
+    try {
+      if (!persistence.hasUsers()) {
+        this.persist();
+        return;
+      }
+      const data = persistence.loadAll();
+      if (data.users && data.users.length > 0) this.users = data.users;
+      if (data.documents) this.documents = data.documents;
+      if (data.evidence) this.evidence = data.evidence;
+      if (data.gaps) this.gaps = data.gaps;
+      if (data.recommendations) this.recommendations = data.recommendations;
+      if (data.conflicts) this.conflicts = data.conflicts;
+      if (data.inbox) this.inbox = data.inbox;
+      if (data.auditLogs) this.auditLogs = data.auditLogs;
+      if (data.systemConfig) this.systemConfig = { ...this.systemConfig, ...data.systemConfig };
+      this.otpStore.clear();
+      if (data.otpEntries) {
+        for (const e of data.otpEntries) {
+          this.otpStore.set(e.key, { code_hash: e.code_hash, expiresAt: e.expiresAt, purpose: e.purpose, attempts: e.attempts });
+        }
+      }
+      this.docPages.clear();
+      if (data.docPages) {
+        for (const [k, v] of Object.entries(data.docPages)) {
+          this.docPages.set(Number(k), v);
+        }
+      }
+      this.qualityGates.clear();
+      if (data.qualityGates) {
+        for (const [k, v] of Object.entries(data.qualityGates)) {
+          this.qualityGates.set(Number(k), v);
+        }
+      }
+      this.recomputeSequences();
+    } catch (err) {
+      console.error('Failed loading persisted SQLite state:', err);
+    }
+  }
+
+  public persist() {
+    try {
+      persistence.saveAll({
+        users: this.users,
+        documents: this.documents,
+        evidence: this.evidence,
+        gaps: this.gaps,
+        recommendations: this.recommendations,
+        conflicts: this.conflicts,
+        inbox: this.inbox,
+        auditLogs: this.auditLogs,
+        systemConfig: this.systemConfig,
+        otpStore: this.otpStore,
+        docPages: this.docPages,
+        qualityGates: this.qualityGates
+      });
+    } catch (err) {
+      console.error('Failed persisting SQLite state:', err);
+    }
   }
 
   seed() {
-    const passwordHash = bcrypt.hashSync('password123', 10);
+    const defaultSeedPassword = process.env.SEED_DEFAULT_PASSWORD || 'Campus@2026!';
+    const passwordHash = bcrypt.hashSync(defaultSeedPassword, 10);
     const now = new Date().toISOString();
 
-    const doc1Id = this.docSeq++;
-    const doc2Id = this.docSeq++;
-    const doc3Id = this.docSeq++;
-    const doc4Id = this.docSeq++;
-
-    // 1. Seed Users
+    // 1. Seed core institutional role accounts (zero hardcoded email-keyword elevation, real bcrypt hashes)
     this.users = [
-      {
-        id: this.userSeq++,
-        email: 'vyshakvinodk0@gmail.com',
-        hashed_password: passwordHash,
-        full_name: 'Prof. Vyshak Vinod (Faculty)',
-        role: 'Faculty',
-        department: 'Computer Science & Engineering',
-        is_active: true,
-        has_logged_in: true,
-        login_count: 1,
-        created_at: now
-      },
       {
         id: this.userSeq++,
         email: 'admin@campusinsight.edu',
         hashed_password: passwordHash,
         full_name: 'Dr. Ramesh Sharma (System Admin)',
         role: 'Administrator',
-        department: 'IQAC Cell',
+        department: 'Internal Quality Assurance Cell (IQAC)',
         is_active: true,
-        has_logged_in: true,
-        login_count: 1,
+        has_logged_in: false,
+        login_count: 0,
         created_at: now
       },
       {
@@ -508,8 +615,8 @@ class DatabaseStore {
         role: 'Principal',
         department: 'Executive Office',
         is_active: true,
-        has_logged_in: true,
-        login_count: 1,
+        has_logged_in: false,
+        login_count: 0,
         created_at: now
       },
       {
@@ -518,10 +625,10 @@ class DatabaseStore {
         hashed_password: passwordHash,
         full_name: 'Dr. Vikramaditya Singh (HOD CSE)',
         role: 'HOD',
-        department: 'Computer Science & Engg',
+        department: 'Computer Science & Engineering',
         is_active: true,
-        has_logged_in: true,
-        login_count: 1,
+        has_logged_in: false,
+        login_count: 0,
         created_at: now
       },
       {
@@ -530,10 +637,10 @@ class DatabaseStore {
         hashed_password: passwordHash,
         full_name: 'Prof. Meera Deshmukh (Faculty)',
         role: 'Faculty',
-        department: 'Computer Science & Engg',
+        department: 'Computer Science & Engineering',
         is_active: true,
-        has_logged_in: true,
-        login_count: 1,
+        has_logged_in: false,
+        login_count: 0,
         created_at: now
       }
     ];
@@ -697,11 +804,260 @@ class DatabaseStore {
         ai_confidence: 0,
         human_validation_status: 'Pending HOD Validation',
         missing_evidence: []
+      },
+      // --- Criterion 2: Teaching-Learning and Evaluation (Metrics 2.1.1 to 2.7.1) ---
+      {
+        id: this.metricSeq++,
+        metric_id: '2.1.1',
+        sub_criterion: '2.1',
+        name: 'Student Enrolment Percentage',
+        description: 'Enrolment percentage (Number of students admitted year-wise during last five years vs approved sanctioned intake).',
+        required_evidence: [
+          'AICTE / University Sanctioned Intake Approval Letters',
+          'State Government Central Counseling Allotment Lists',
+          'Certified First-Year Student Admission Registers signed by Principal'
+        ],
+        optional_evidence: ['Department-wise Seat Matrix & Quota Allocation Documents'],
+        expected_doc_types: ['digital_pdf', 'scanned_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.1.2',
+        sub_criterion: '2.1',
+        name: 'Reserved Category Seats Filled Percentage',
+        description: 'Percentage of seats filled against reserved categories (SC, ST, OBC, Divyangjan) as per statutory reservation policy during last 5 years.',
+        required_evidence: [
+          'State Government Reservation Policy Circular & Gazette Notification',
+          'Sanctioned Earmarked Reserved Category Seat Matrix',
+          'Admitted Student Category Lists with Verified Caste Certificates'
+        ],
+        optional_evidence: ['Social Welfare Department Scholarship Endorsements'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.2.1',
+        sub_criterion: '2.2',
+        name: 'Assessment of Learning Levels & Special Programs (Slow & Advanced Learners)',
+        description: 'The institution assesses learning levels of students and organises special Programmes for advanced learners and slow learners.',
+        required_evidence: [
+          'Diagnostic Pre-Assessment & Induction Test Registers',
+          'Remedial Coaching Timetables & Attendance Logs for Slow Learners',
+          'Advanced Learner Research, Hackathon, and Competitive Exam Mentoring Records'
+        ],
+        optional_evidence: ['Peer Tutoring Logs', 'Remedial Impact Analysis Sheets'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.2.2',
+        sub_criterion: '2.2',
+        name: 'Student – Full Time Teacher Ratio',
+        description: 'Student to full-time teacher ratio for the latest completed academic year.',
+        required_evidence: [
+          'Certified List of Full-Time Faculty with Appointment Letters and Joining Dates',
+          'Official Roll of Enrolled Students signed by Registrar / Principal',
+          'AICTE/University Faculty Cadre Norms Verification Sheet'
+        ],
+        optional_evidence: ['Monthly Faculty Salary Disbursement Bank Statements'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.3.1',
+        sub_criterion: '2.3',
+        name: 'Student Centric Pedagogical Methods (Experiential & Participative Learning)',
+        description: 'Student-centric methods such as experiential learning, participative learning, and problem-solving methodologies are used for enhancing learning experiences.',
+        required_evidence: [
+          'Course Lesson Plans Documenting Experiential Lab Simulations & Field Trips',
+          'Industrial Visit Permission Letters, Student Logs & Geo-Tagged Photos',
+          'Interdisciplinary Capstone Project Reports & Hackathon Certificates'
+        ],
+        optional_evidence: ['Case Study Discussion Logs', 'Flipped Classroom Activity Reports'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.3.2',
+        sub_criterion: '2.3',
+        name: 'Teachers Use ICT Enabled Tools & Learning Management Systems (LMS)',
+        description: 'Teachers use ICT-enabled tools including online LMS resources for effective teaching and learning processes.',
+        required_evidence: [
+          'Institutional LMS (Moodle / Google Classroom) Course Portals & Server Logs',
+          'Smart Classroom & ICT-Enabled Hall Inventory with Geo-Tagged Photographs',
+          'Faculty-Created Video Lectures, Digital E-Content & NPTEL/SWAYAM Usage Logs'
+        ],
+        optional_evidence: ['Virtual Lab Experiment Registers'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.4.1',
+        sub_criterion: '2.4',
+        name: 'Full-Time Teachers Against Sanctioned Posts',
+        description: 'Percentage of full-time teachers appointed against sanctioned posts during the last five years.',
+        required_evidence: [
+          'Governing Body Official Sanctioned Faculty Post Approval Letters',
+          'Selection Committee Minutes & University Affiliation Inspection Reports',
+          'Annual Faculty Appointment Letters and Joining Reports'
+        ],
+        optional_evidence: ['Cadre Ratio Compliance Charts'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.4.2',
+        sub_criterion: '2.4',
+        name: 'Full-Time Teachers with Ph.D. / NET / SLET',
+        description: 'Percentage of full-time teachers with Ph.D. / NET / SLET qualifications during the last five years.',
+        required_evidence: [
+          'Notarized Ph.D. Degree Certificates & Convocation Documents',
+          'UGC / CSIR NET / SLET Qualification Certificates and Rank Letters',
+          'University Recognized Research Guide Notification Letters'
+        ],
+        optional_evidence: ['Doctoral Degree Verification Register'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.4.3',
+        sub_criterion: '2.4',
+        name: 'Average Teaching Experience of Full-Time Teachers',
+        description: 'Average teaching experience of full-time teachers in the same institution for the latest completed academic year.',
+        required_evidence: [
+          'Faculty Service Books & Institutional Appointment Joining Letters',
+          'Experience Verification Certificates Signed by Principal',
+          'Annual HR Retention & Service Longevity Master Ledger'
+        ],
+        optional_evidence: ['Provident Fund (EPF) Contribution Statements'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.5.1',
+        sub_criterion: '2.5',
+        name: 'Transparent & Time-Bound Internal Evaluation & Grievance Redressal',
+        description: 'Mechanism of internal/external assessment is transparent and the grievance redressal system is time-bound and efficient.',
+        required_evidence: [
+          'Continuous Internal Evaluation (CIE) Operating Manual & Academic Calendar Schedules',
+          'Sample Evaluated Mid-Term Answer Scripts with Student Signatures',
+          'Exam Grievance Cell Meeting Minutes & Redressal Registers (resolved in <=5 days)'
+        ],
+        optional_evidence: ['Online Marks Portal Audit Logs'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.6.1',
+        sub_criterion: '2.6',
+        name: 'Program Outcomes (POs) & Course Outcomes (COs) Attainment Evaluation',
+        description: 'POs, PSOs, and COs stated and displayed on website and attainment evaluated via direct and indirect mechanisms.',
+        required_evidence: [
+          'Institutional Website URLs & Lab Display Boards Showing POs and COs',
+          'Course Outcome Attainment Calculation Spreadsheets (Direct + Indirect)',
+          'IQAC OBE Attainment Review Minutes with Remedial Target Setting'
+        ],
+        optional_evidence: ['Course Exit Survey Tabulations'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.6.2',
+        sub_criterion: '2.6',
+        name: 'Pass Percentage of Final Year Graduating Students',
+        description: 'Pass percentage of students during the last five years (final year graduating examination).',
+        required_evidence: [
+          'Affiliating University Official Result Gazettes for Final Year Examinations',
+          'Certified Summary of Students Appeared vs Passed signed by Controller of Examinations',
+          'Annual Graduation Degree Award Notification Lists'
+        ],
+        optional_evidence: ['Department-wise Result Analysis Minutes'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
+      },
+      {
+        id: this.metricSeq++,
+        metric_id: '2.7.1',
+        sub_criterion: '2.7',
+        name: 'Online Student Satisfaction Survey (SSS) on Teaching-Learning',
+        description: 'Online Student Satisfaction Survey regarding teaching learning process conducted directly by NAAC.',
+        required_evidence: [
+          'Comprehensive Current Student Master Database in NAAC Prescribed Format',
+          'Verified Student Email IDs, Mobile Numbers, and Unique Enrollment IDs',
+          'Internal Student Awareness Circulars & Survey Participation Orientation Logs'
+        ],
+        optional_evidence: ['Institutional Mock Satisfaction Survey Reports'],
+        expected_doc_types: ['digital_pdf'],
+        completeness_score: 0.0,
+        relevance_score: 0.0,
+        status: 'Missing',
+        ai_confidence: 0,
+        human_validation_status: 'Pending HOD Validation'
       }
     ];
 
-    // 3. Seed Sub-Criteria Analyses (Initial: Insufficient Evidence until Uploads Processed)
+    // 3. Seed Sub-Criteria Analyses (Criterion 1 & Criterion 2: 1.1 to 1.4, 2.1 to 2.7)
     this.analyses = [
+      // Criterion 1: Curricular Aspects (100 Marks)
       {
         id: this.analysisSeq++,
         sub_criterion: '1.1',
@@ -745,6 +1101,84 @@ class DatabaseStore {
         evidence_count: 0,
         gap_count: 0,
         summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
+      },
+      // Criterion 2: Teaching-Learning and Evaluation (350 Marks)
+      {
+        id: this.analysisSeq++,
+        sub_criterion: '2.1',
+        title: 'Student Enrollment and Profile',
+        score: 0.0,
+        cgpa_equivalent: 0.0,
+        readiness_level: 'INSUFFICIENT EVIDENCE',
+        evidence_count: 0,
+        gap_count: 0,
+        summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
+      },
+      {
+        id: this.analysisSeq++,
+        sub_criterion: '2.2',
+        title: 'Catering to Student Diversity',
+        score: 0.0,
+        cgpa_equivalent: 0.0,
+        readiness_level: 'INSUFFICIENT EVIDENCE',
+        evidence_count: 0,
+        gap_count: 0,
+        summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
+      },
+      {
+        id: this.analysisSeq++,
+        sub_criterion: '2.3',
+        title: 'Teaching-Learning Process',
+        score: 0.0,
+        cgpa_equivalent: 0.0,
+        readiness_level: 'INSUFFICIENT EVIDENCE',
+        evidence_count: 0,
+        gap_count: 0,
+        summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
+      },
+      {
+        id: this.analysisSeq++,
+        sub_criterion: '2.4',
+        title: 'Teacher Profile and Quality',
+        score: 0.0,
+        cgpa_equivalent: 0.0,
+        readiness_level: 'INSUFFICIENT EVIDENCE',
+        evidence_count: 0,
+        gap_count: 0,
+        summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
+      },
+      {
+        id: this.analysisSeq++,
+        sub_criterion: '2.5',
+        title: 'Evaluation Process and Reforms',
+        score: 0.0,
+        cgpa_equivalent: 0.0,
+        readiness_level: 'INSUFFICIENT EVIDENCE',
+        evidence_count: 0,
+        gap_count: 0,
+        summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
+      },
+      {
+        id: this.analysisSeq++,
+        sub_criterion: '2.6',
+        title: 'Student Performance and Learning Outcomes',
+        score: 0.0,
+        cgpa_equivalent: 0.0,
+        readiness_level: 'INSUFFICIENT EVIDENCE',
+        evidence_count: 0,
+        gap_count: 0,
+        summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
+      },
+      {
+        id: this.analysisSeq++,
+        sub_criterion: '2.7',
+        title: 'Student Satisfaction Survey (SSS)',
+        score: 0.0,
+        cgpa_equivalent: 0.0,
+        readiness_level: 'INSUFFICIENT EVIDENCE',
+        evidence_count: 0,
+        gap_count: 0,
+        summary: 'No substantiated documentary evidence uploaded for this sub-criterion yet.'
       }
     ];
 
@@ -780,41 +1214,13 @@ class DatabaseStore {
       }
     ];
 
-    // 10. Seed Audit Logs
+    // 10. Seed Initial Audit Log (no fake document approval logs)
     this.auditLogs = [
       {
         id: this.auditSeq++,
-        timestamp: new Date(Date.now() - 86400000 * 1).toISOString(),
-        user_id: 2,
-        user_name: 'Prof. Ananya Roy (Principal)',
-        user_role: 'Principal',
-        user_email: 'principal@campusinsight.edu',
-        action: 'Principal Approval',
-        action_type: 'Validation',
-        target_type: 'Document',
-        target_id: String(doc1Id),
-        target_resource: `Document #${doc1Id}`,
-        details: 'Principal Prof. Ananya Roy granted final institutional approval for document \'B.Tech CSE Curriculum Revision & BOS Minutes 2024.pdf\'.'
-      },
-      {
-        id: this.auditSeq++,
-        timestamp: new Date(Date.now() - 86400000 * 2).toISOString(),
-        user_id: 3,
-        user_name: 'Dr. Vikramaditya Singh (HOD CSE)',
-        user_role: 'HOD',
-        user_email: 'hod.cse@campusinsight.edu',
-        action: 'HOD Validation',
-        action_type: 'Validation',
-        target_type: 'Document',
-        target_id: String(doc1Id),
-        target_resource: `Document #${doc1Id}`,
-        details: 'HOD Dr. Vikramaditya Singh validated evidence document \'B.Tech CSE Curriculum Revision & BOS Minutes 2024.pdf\'. Stage 1 complete.'
-      },
-      {
-        id: this.auditSeq++,
-        timestamp: new Date(Date.now() - 86400000 * 3).toISOString(),
+        timestamp: now,
         user_id: 1,
-        user_name: 'Dr. Ramesh Sharma (System Admin)',
+        user_name: 'System Core',
         user_role: 'Administrator',
         user_email: 'admin@campusinsight.edu',
         action: 'System Initialization',
@@ -822,32 +1228,83 @@ class DatabaseStore {
         target_type: 'System',
         target_id: 'init',
         target_resource: 'System Core',
-        details: 'Initialized CampusInsight AI NAAC Criterion 1 Knowledge Graph & Schema.'
+        details: 'Initialized CampusInsight AI database schema with empty evidence repository.'
       }
     ];
   }
 
-  // Helper Methods
-  calculateReadinessSummary() {
-    const totalScore = this.analyses.reduce((sum, a) => sum + a.score, 0);
-    const overallPct = this.analyses.length > 0 ? Math.round((totalScore / this.analyses.length) * 10) / 10 : 82.5;
-    
-    let grade = 'B';
+  calculateReadinessSummary(scopedDocs?: DocumentRecord[], scopedEvidence?: EvidenceItem[], scopedConflicts?: DocumentConflict[]) {
+    const docs = scopedDocs ?? this.documents;
+    const evs = scopedEvidence ?? this.evidence;
+    const confs = scopedConflicts ?? this.conflicts;
+
+    if (docs.length === 0) {
+      return {
+        overall_readiness_pct: 0.0,
+        overall_cgpa: 0.0,
+        readiness_grade: 'Insufficient Evidence',
+        sub_criteria_scores: this.analyses.map(a => ({
+          sub_criterion: a.sub_criterion,
+          score: 0.0,
+          cgpa: 0.0,
+          level: 'INSUFFICIENT EVIDENCE'
+        }))
+      };
+    }
+
+    const docScores = docs.map(d => {
+      const dEv = evs.filter(e => e.document_id === d.id);
+      const verified = dEv.filter(e => e.evidence_status === 'VERIFIED').length;
+      const partial = dEv.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
+      const total = dEv.length;
+      const completeness = total > 0 ? Math.min(100, Math.round(((verified + partial * 0.5) / total) * 100)) : 0;
+      const verifiedConf = dEv.filter(e => e.evidence_status === 'VERIFIED' && e.confidence !== null);
+      const relevance = verifiedConf.length > 0
+        ? Math.round(verifiedConf.reduce((s, e) => s + ((Number(e.confidence) <= 1 ? Number(e.confidence) * 100 : Number(e.confidence)) || 0), 0) / verifiedConf.length)
+        : 0;
+      const docConfs = confs.filter(c => c.source_document_id === d.id && c.status === 'Open').length;
+      const humanVal = (d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0);
+      return calculateDeterministicScore({
+        completeness,
+        relevance,
+        human_validation_score: humanVal,
+        text_quality_score: Number(d.text_quality_score || 0),
+        conflicts_count: docConfs,
+        evidence_verified_count: verified,
+        evidence_partial_count: partial,
+        evidence_total_count: total,
+        text_pages_count: d.text_pages_count,
+        ocr_pages_count: d.ocr_pages_count
+      });
+    });
+
+    const overallPct = Math.round((docScores.reduce((s, b) => s + b.finalScore, 0) / docScores.length) * 10) / 10;
+    let grade = 'F';
     if (overallPct >= 85) grade = 'A++';
     else if (overallPct >= 75) grade = 'A';
     else if (overallPct >= 65) grade = 'B++';
     else if (overallPct >= 55) grade = 'B+';
+    else if (overallPct >= 45) grade = 'B';
+    else if (overallPct >= 35) grade = 'C';
+
+    const subScores = this.analyses.map(a => {
+      const scEv = evs.filter(e => e.sub_criterion === a.sub_criterion);
+      const verified = scEv.filter(e => e.evidence_status === 'VERIFIED').length;
+      const partial = scEv.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
+      const scScore = scEv.length > 0 ? Math.round(((verified + partial * 0.5) / scEv.length) * 1000) / 10 : 0.0;
+      return {
+        sub_criterion: a.sub_criterion,
+        score: scScore,
+        cgpa: Math.round((scScore * 4.0 / 100) * 100) / 100,
+        level: scEv.length === 0 ? 'INSUFFICIENT EVIDENCE' : (scScore >= 80 ? 'READY' : (scScore >= 50 ? 'PARTIALLY READY' : 'NOT READY'))
+      };
+    });
 
     return {
       overall_readiness_pct: overallPct,
       overall_cgpa: Math.round((overallPct * 4.0 / 100) * 100) / 100,
       readiness_grade: grade,
-      sub_criteria_scores: this.analyses.map(a => ({
-        sub_criterion: a.sub_criterion,
-        score: a.score,
-        cgpa: a.cgpa_equivalent,
-        level: a.readiness_level
-      }))
+      sub_criteria_scores: subScores
     };
   }
 
@@ -879,8 +1336,8 @@ class DatabaseStore {
       }
     }
 
-    // Re-evaluate sub-criteria analyses from actual evidence
-    const subCriteria = ['1.1', '1.2', '1.3', '1.4'];
+    // Re-evaluate sub-criteria analyses from actual evidence across Criterion 1 & 2
+    const subCriteria = ['1.1', '1.2', '1.3', '1.4', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.7'];
     for (const sc of subCriteria) {
       const scMetrics = this.metrics.filter(m => m.sub_criterion === sc);
       const scEv = this.evidence.filter(e => e.sub_criterion === sc);

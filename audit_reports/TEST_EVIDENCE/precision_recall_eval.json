@@ -1,0 +1,231 @@
+{
+  "labeled_4of6_doc_id": 2,
+  "sample_ev_keys": [
+    "confidence",
+    "document_id",
+    "evidence_status",
+    "evidence_text",
+    "human_verification_status",
+    "id",
+    "metric_id",
+    "page_number",
+    "relevance_status",
+    "sub_criterion",
+    "verification_notes"
+  ],
+  "metric_statuses_all": {
+    "1.1.1": [
+      "VERIFIED",
+      "VERIFIED",
+      "VERIFIED",
+      "VERIFIED"
+    ],
+    "1.2.1": [
+      "VERIFIED",
+      "VERIFIED"
+    ],
+    "1.2.2": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "1.3.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "1.3.2": [
+      "VERIFIED",
+      "VERIFIED",
+      "VERIFIED"
+    ],
+    "1.4.1": [
+      "VERIFIED",
+      "VERIFIED"
+    ],
+    "2.1.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.1.2": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.2.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.2.2": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.3.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.3.2": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.4.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.4.2": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.4.3": [
+      "NOT_VERIFIED"
+    ],
+    "2.5.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.5.2": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.6.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.6.2": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ],
+    "2.7.1": [
+      "NOT_VERIFIED",
+      "NOT_VERIFIED"
+    ]
+  },
+  "strict_verified_cr1": [
+    "1.1.1",
+    "1.2.1",
+    "1.3.2",
+    "1.4.1"
+  ],
+  "relaxed_verified_or_partial_cr1": [
+    "1.1.1",
+    "1.2.1",
+    "1.3.2",
+    "1.4.1"
+  ],
+  "all_gap_metrics": [
+    "1.2.2",
+    "1.3.1",
+    "2.1.1",
+    "2.1.2",
+    "2.2.1",
+    "2.2.2",
+    "2.3.1",
+    "2.3.2",
+    "2.4.1",
+    "2.4.2",
+    "2.4.3",
+    "2.5.1",
+    "2.5.2",
+    "2.6.1",
+    "2.6.2",
+    "2.7.1"
+  ],
+  "gap_metrics_cr1": [
+    "1.2.2",
+    "1.3.1"
+  ],
+  "strict_precision": 100.0,
+  "strict_recall": 100.0,
+  "relaxed_precision": 100.0,
+  "relaxed_recall": 100.0,
+  "gap_detection_precision_on_cr1": 100.0,
+  "gap_detection_recall_on_expected_missing": 100.0,
+  "vjec_live_pipeline_metrics": {
+    "1.1.1": [
+      "VERIFIED"
+    ],
+    "1.1.2": [
+      "VERIFIED"
+    ],
+    "1.1.3": [
+      "VERIFIED"
+    ],
+    "1.2.1": [
+      "VERIFIED"
+    ],
+    "1.2.2": [
+      "NOT_VERIFIED",
+      "VERIFIED"
+    ],
+    "1.2.3": [
+      "VERIFIED"
+    ],
+    "1.3.1": [
+      "NOT_VERIFIED",
+      "VERIFIED"
+    ],
+    "1.3.2": [
+      "VERIFIED"
+    ],
+    "1.4.1": [
+      "VERIFIED"
+    ],
+    "1.4.2": [
+      "VERIFIED"
+    ],
+    "2.1.1": [
+      "NOT_VERIFIED"
+    ],
+    "2.1.2": [
+      "NOT_VERIFIED"
+    ],
+    "2.2.1": [
+      "NOT_VERIFIED"
+    ],
+    "2.2.2": [
+      "NOT_VERIFIED"
+    ],
+    "2.3.1": [
+      "NOT_VERIFIED"
+    ],
+    "2.3.2": [
+      "NOT_VERIFIED"
+    ],
+    "2.4.1": [
+      "NOT_VERIFIED"
+    ],
+    "2.4.2": [
+      "NOT_VERIFIED"
+    ],
+    "2.4.3": [
+      "NOT_VERIFIED"
+    ],
+    "2.5.1": [
+      "NOT_VERIFIED"
+    ],
+    "2.5.2": [
+      "NOT_VERIFIED"
+    ],
+    "2.6.1": [
+      "NOT_VERIFIED"
+    ],
+    "2.6.2": [
+      "NOT_VERIFIED"
+    ],
+    "2.7.1": [
+      "NOT_VERIFIED"
+    ]
+  },
+  "vjec_upload_keys": [
+    "document",
+    "message",
+    "pipeline_result"
+  ],
+  "vjec_doc_fields": {
+    "page_count": 105
+  },
+  "api_avg_latency_ms": {
+    "/api/health": 16.12,
+    "/api/reports/data?criterion_scope=ALL": 19.05,
+    "/api/analytics/readiness": 22.03,
+    "/api/analytics/shap-explanation/all": 288.63,
+    "/api/documents": 6.95
+  }
+}

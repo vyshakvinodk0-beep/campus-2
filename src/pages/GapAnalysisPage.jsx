@@ -8,20 +8,25 @@ const GapAnalysisPage = () => {
   const [recommendations, setRecommendations] = useState([]);
   const [selectedSub, setSelectedSub] = useState('1.1');
   const [shapData, setShapData] = useState(null);
+  const [allShapData, setAllShapData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const fetchData = async () => {
       setLoading(true);
       try {
-        const [gapsRes, recsRes, shapRes] = await Promise.all([
+        const [gapsRes, recsRes, shapRes, allShapRes] = await Promise.all([
           criterionAPI.getGaps(selectedSub),
           criterionAPI.getRecommendations(selectedSub),
-          analyticsAPI.getShapExplanation(selectedSub)
+          analyticsAPI.getShapExplanation(selectedSub),
+          analyticsAPI.getAllShapExplanations().catch(() => ({ data: null }))
         ]);
         setGaps(gapsRes.data || []);
         setRecommendations(recsRes.data || []);
         setShapData(shapRes.data);
+        if (allShapRes?.data) {
+          setAllShapData(allShapRes.data);
+        }
       } catch (err) {
         console.error(err);
         setGaps([]);
@@ -65,16 +70,32 @@ const GapAnalysisPage = () => {
             onChange={(e) => setSelectedSub(e.target.value)}
             className="px-3.5 py-2 rounded-xl bg-white border border-slate-300 text-slate-800 text-xs font-semibold focus:outline-none shadow-xs cursor-pointer"
           >
-            <option value="1.1">1.1 Curriculum Design</option>
-            <option value="1.2">1.2 Academic Flexibility</option>
-            <option value="1.3">1.3 Curriculum Enrichment</option>
-            <option value="1.4">1.4 Feedback System</option>
+            <optgroup label="Criterion 1: Curricular Aspects (100 Marks)">
+              <option value="1.1">1.1 Curriculum Design & Planning</option>
+              <option value="1.2">1.2 Academic Flexibility</option>
+              <option value="1.3">1.3 Curriculum Enrichment</option>
+              <option value="1.4">1.4 Feedback System</option>
+            </optgroup>
+            <optgroup label="Criterion 2: Teaching-Learning & Evaluation (350 Marks)">
+              <option value="2.1">2.1 Student Enrollment & Profile</option>
+              <option value="2.2">2.2 Catering to Student Diversity</option>
+              <option value="2.3">2.3 Teaching-Learning Process</option>
+              <option value="2.4">2.4 Teacher Profile & Quality</option>
+              <option value="2.5">2.5 Evaluation Process & Reforms</option>
+              <option value="2.6">2.6 Student Performance & Learning Outcomes</option>
+              <option value="2.7">2.7 Student Satisfaction Survey</option>
+            </optgroup>
           </select>
         </div>
       </div>
 
       {/* SHAP Visualizer */}
-      <ShapVisualizer shapData={shapData} />
+      <ShapVisualizer 
+        shapData={shapData} 
+        allShapData={allShapData}
+        selectedSub={selectedSub}
+        onSelectSub={setSelectedSub}
+      />
 
       {/* Gaps & Recommendations Tables */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -211,18 +232,50 @@ const GapAnalysisPage = () => {
                     )}
                   </div>
 
-                  <p className="text-slate-700 leading-relaxed font-normal whitespace-pre-line">{r.recommendation_text}</p>
+                  {/* Structured 4-Line Understandable Action Plan */}
+                  <div className="space-y-1.5 pt-1">
+                    {r.recommendation_text && r.recommendation_text.includes('\n') ? (
+                      r.recommendation_text.split('\n').filter(Boolean).map((line, lIdx) => {
+                        const trimmed = line.trim();
+                        let badgeColor = "bg-slate-100/70 text-slate-800 border-slate-200";
+                        if (trimmed.startsWith('• NAAC COMPLIANCE DIRECTIVE:')) {
+                          badgeColor = "bg-blue-50 text-blue-900 border-blue-200";
+                        } else if (trimmed.startsWith('• DEPARTMENTAL OPERATIONAL PROTOCOL:')) {
+                          badgeColor = "bg-purple-50 text-purple-900 border-purple-200";
+                        } else if (trimmed.startsWith('• REQUIRED PRIMARY ARTIFACT DOSSIER:')) {
+                          badgeColor = "bg-amber-50 text-amber-900 border-amber-200";
+                        } else if (trimmed.startsWith('• DVV & PEER-TEAM DEFENSE:')) {
+                          badgeColor = "bg-emerald-50 text-emerald-900 border-emerald-200";
+                        }
+                        return (
+                          <div key={lIdx} className={`p-2 rounded-lg border text-xs leading-relaxed font-normal ${badgeColor}`}>
+                            {trimmed}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <p className="text-slate-700 leading-relaxed font-normal whitespace-pre-line">{r.recommendation_text}</p>
+                    )}
+                  </div>
                   
+                  {/* Linked Evidence Gap */}
+                  {(r.evidence_gap || r.what_is_missing) && (
+                    <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-900">
+                      <span className="font-bold block text-[10px] uppercase">Associated Evidence Gap:</span>
+                      <span className="font-semibold">{r.evidence_gap || r.what_is_missing}</span>
+                    </div>
+                  )}
+
                   {r.required_document && (
                     <div className="p-2 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900">
-                      <span className="font-bold block text-[10px] uppercase">Required Document:</span>
+                      <span className="font-bold block text-[10px] uppercase">Target Evidence Document:</span>
                       <span>{r.required_document}</span>
                     </div>
                   )}
 
-                  {r.action_items && (
+                  {Array.isArray(r.action_items) && r.action_items.length > 0 && (
                     <div className="pt-1">
-                      <span className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Action Items:</span>
+                      <span className="text-[11px] font-bold text-slate-500 uppercase block mb-1">Prescribed Action Items:</span>
                       <ul className="list-disc list-inside text-slate-700 space-y-1">
                         {r.action_items.map((act, idx) => (
                           <li key={idx}>{act}</li>

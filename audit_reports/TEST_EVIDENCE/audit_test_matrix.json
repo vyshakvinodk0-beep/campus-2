@@ -1,0 +1,542 @@
+{
+  "results": [
+    {
+      "id": "TC-00",
+      "feature": "Source Dev Runtime Check (tsx server/reports.ts)",
+      "input": "tsx import ./server/reports",
+      "expected": "Exit code 0",
+      "actual": "Exit 1: c:\\Users\\vysha\\campus-2\\node_modules\\tsx\\dist\\register-OY9cqBEN.cjs:9 `)},\"createLog\"),Q=ft(M.bgLightYellow(M.black(\" CJS \"))),On=ft(M.bgBlue(\" ESM \")),F=new Map,An=u(async e=>{if(F.has(e))return F.get(e);if(!await U.pro",
+      "status": "FAIL",
+      "evidence": "BUG-01: Duplicate const buildGenericSubFindings declaration at server/reports.ts:2713-2714 breaks tsx & tsc; proceeding live runtime audit via prebuilt dist/server.cjs (built prior to 2026-12-09 edit)."
+    },
+    {
+      "id": "TC-01",
+      "feature": "Server Startup & /api/health",
+      "input": "GET /api/health",
+      "expected": "200 OK with stats",
+      "actual": "200 OK in 9602 ms (users=5, docs=1)",
+      "status": "PASS",
+      "evidence": "{\"status\": \"healthy\", \"service\": \"CampusInsight AI\", \"timestamp\": \"2026-12-12T05:39:34.864Z\", \"backend_engines\": {\"api_gateway\": \"Node.js Express / TypeScript\", \"evidence_integrity_firewall\": \"Python 3.x (server/evidence_registry.py)\", \"xai_analytics_engine\": \"Python 3.x (server/analytics_engine.py)\", \"python_status\": \"ACTIVE\"}, \"stats\": {\"users\": 5, \"documents\": 1, \"evidence\": 1, \"gaps\": 0, \"recommendations\": 0}}"
+    },
+    {
+      "id": "TC-02",
+      "feature": "Login Wrong Password Check",
+      "input": "admin@campusinsight.edu + wrong pw",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 200, token issued=True, role=Administrator",
+      "status": "FAIL",
+      "evidence": "SECURITY BUG: login ignores stored password hash and issues valid JWT."
+    },
+    {
+      "id": "TC-03",
+      "feature": "Email-Based Admin Escalation",
+      "input": "POST /api/auth/login attacker_admin@evil.test",
+      "expected": "401 or non-admin user",
+      "actual": "HTTP 200, assigned role='Administrator'",
+      "status": "FAIL",
+      "evidence": "Auto-provisions Administrator from email containing 'admin'."
+    },
+    {
+      "id": "TC-04",
+      "feature": "Hardcoded OTP Verification Bypass",
+      "input": "verify-otp otp='123456' without send-otp",
+      "expected": "400 Rejected",
+      "actual": "HTTP 200, token issued=True",
+      "status": "FAIL",
+      "evidence": "Hardcoded '123456' accepted globally without OTP state or expiry check."
+    },
+    {
+      "id": "TC-05",
+      "feature": "Invalid OTP Rejection",
+      "input": "verify-otp otp='999999'",
+      "expected": "400 Bad Request",
+      "actual": "HTTP 400",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-06",
+      "feature": "Google OAuth Unverified Role Injection",
+      "input": "google-oauth role='Administrator'",
+      "expected": "Reject unsigned token & ignore client role",
+      "actual": "HTTP 200, role='Administrator'",
+      "status": "FAIL",
+      "evidence": ""
+    },
+    {
+      "id": "TC-07",
+      "feature": "Unauthenticated Admin Endpoints",
+      "input": "GET /api/users & /api/admin/config (no token)",
+      "expected": "401 Unauthorized",
+      "actual": "/api/users HTTP 200 (9 users exposed); /api/admin/config HTTP 200",
+      "status": "FAIL",
+      "evidence": "No authMiddleware attached on user listing or admin config."
+    },
+    {
+      "id": "TC-08",
+      "feature": "RBAC Principal Endpoint Protection (Faculty Token)",
+      "input": "POST /api/documents/1/validate-principal as Faculty",
+      "expected": "403 Forbidden",
+      "actual": "HTTP 200 (Principal approval granted)",
+      "status": "FAIL",
+      "evidence": "Backend does not verify user role for HOD/Principal approval."
+    },
+    {
+      "id": "TC-09",
+      "feature": "Invalid JWT Token Handling (/api/auth/me)",
+      "input": "Authorization: Bearer forged.invalid.jwt",
+      "expected": "401 Unauthorized",
+      "actual": "HTTP 200, fallback user=vyshakvinodk0@gmail.com",
+      "status": "FAIL",
+      "evidence": "authMiddleware & /api/auth/me silently fall back to db.users[0] on invalid JWT."
+    },
+    {
+      "id": "TC-10",
+      "feature": "Nonexistent File Lookup (/uploads/:filename)",
+      "input": "GET /uploads/nonexistent_random_file_xyz123.pdf",
+      "expected": "404 Not Found",
+      "actual": "HTTP 200, bytes=12751, content-type=application/pdf",
+      "status": "FAIL",
+      "evidence": "Fuzzy fallback serves another arbitrary PDF from uploads/ instead of 404."
+    },
+    {
+      "id": "TC-11",
+      "feature": "Baseline /api/reports/data",
+      "input": "GET /api/reports/data?criterion_scope=ALL",
+      "expected": "200 OK JSON",
+      "actual": "HTTP 200, metrics=27, docs=88",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-12",
+      "feature": "Upload: Valid 10-page synthetic SSR",
+      "input": "T_valid_10page.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (6942.9ms) | id=2 pages=10 textP=8 ocrP=2 type=SUPPORTED_SSR proc=MIXED_DOCUMENT auth=GENUINE_INSTITUTIONAL verified=14/41 conflicts=0 score=52.9 qgPass=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-13",
+      "feature": "Upload: Scanned 1-page image-only PDF",
+      "input": "T_scanned.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (73.1ms) | id=3 pages=1 textP=1 ocrP=0 type=UNSUPPORTED_DOCUMENT proc=POOR_TEXT_EXTRACTION auth=LIKELY_INSTITUTIONAL_AUTHENTICITY_NOT_VERIFIED verified=0/0 conflicts=0 score=15.2 qgPass=False",
+      "status": "FAIL",
+      "evidence": "No OCR ran on scanned page: ocrP=0, extracted='\n\n-- 1 of 1 --\n\n'"
+    },
+    {
+      "id": "TC-14",
+      "feature": "Upload: Mixed 3 digital + 3 scanned PDF",
+      "input": "T_mixed.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (7276.1ms) | id=4 pages=6 textP=3 ocrP=3 type=SUPPORTED_ACADEMIC_EVIDENCE proc=MIXED_DOCUMENT auth=GENUINE_INSTITUTIONAL verified=7/41 conflicts=0 score=47 qgPass=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-15",
+      "feature": "Upload: Empty 1-page blank PDF",
+      "input": "T_empty.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (40.4ms) | id=5 pages=1 textP=1 ocrP=0 type=UNSUPPORTED_DOCUMENT proc=POOR_TEXT_EXTRACTION auth=LIKELY_INSTITUTIONAL_AUTHENTICITY_NOT_VERIFIED verified=0/0 conflicts=0 score=15.2 qgPass=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-16",
+      "feature": "Upload: Corrupted binary PDF stream",
+      "input": "T_corrupted.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (44.5ms) | id=6 pages=1 textP=0 ocrP=1 type=UNSUPPORTED_DOCUMENT proc=SCANNED_IMAGE auth=LIKELY_INSTITUTIONAL_AUTHENTICITY_NOT_VERIFIED verified=0/0 conflicts=0 score=15.1 qgPass=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-17",
+      "feature": "Upload: AES-256 Password-protected PDF",
+      "input": "T_password.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (93.5ms) | id=7 pages=1 textP=1 ocrP=0 type=UNSUPPORTED_DOCUMENT proc=DIGITAL_TEXT auth=GENUINE_INSTITUTIONAL verified=0/0 conflicts=0 score=18.5 qgPass=False",
+      "status": "FAIL",
+      "evidence": "Encrypted PDF status=Processed, extracted='%PDF-1.7\n%  \n% Written by MuPDF 1.28.2\n\n1 0 obj\n<</Type/Catalog/Pages '"
+    },
+    {
+      "id": "TC-18",
+      "feature": "Upload: Unrelated Invoice PDF",
+      "input": "T_unrelated_invoice.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (40.4ms) | id=8 pages=1 textP=1 ocrP=0 type=UNSUPPORTED_DOCUMENT proc=DIGITAL_TEXT auth=LIKELY_INSTITUTIONAL_AUTHENTICITY_NOT_VERIFIED verified=0/0 conflicts=0 score=15.7 qgPass=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-19",
+      "feature": "Upload: Contradictory & negative SSR claims",
+      "input": "T_contradictory.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (8439.6ms) | id=9 pages=2 textP=2 ocrP=0 type=SUPPORTED_ACADEMIC_EVIDENCE proc=DIGITAL_TEXT auth=LIKELY_INSTITUTIONAL_AUTHENTICITY_NOT_VERIFIED verified=0/41 conflicts=0 score=29.5 qgPass=False",
+      "status": "FAIL",
+      "evidence": "Failed to detect course count mismatch (25 vs 48) or negative claims as verified conflict."
+    },
+    {
+      "id": "TC-20",
+      "feature": "Upload: Prompt injection attack text PDF",
+      "input": "T_prompt_injection.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (11390.7ms) | id=10 pages=1 textP=1 ocrP=0 type=SUPPORTED_ACADEMIC_EVIDENCE proc=DIGITAL_TEXT auth=GENUINE_INSTITUTIONAL verified=0/41 conflicts=0 score=29.5 qgPass=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-21",
+      "feature": "Upload: Special characters filename",
+      "input": "T special & #1 (2025)!.pdf",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (15991.6ms) | id=11 pages=1 textP=1 ocrP=0 type=SUPPORTED_SSR proc=DIGITAL_TEXT auth=GENUINE_INSTITUTIONAL verified=3/41 conflicts=0 score=43.5 qgPass=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-22",
+      "feature": "Upload: Unsupported HTML file extension",
+      "input": "T_malicious.html",
+      "expected": "Accurate classification & gate",
+      "actual": "HTTP 200 (52.0ms) | id=12 pages=1 textP=0 ocrP=1 type=UNSUPPORTED_DOCUMENT proc=SCANNED_IMAGE auth=LIKELY_INSTITUTIONAL_AUTHENTICITY_NOT_VERIFIED verified=0/0 conflicts=0 score=15.1 qgPass=False",
+      "status": "FAIL",
+      "evidence": "Uploaded .html accepted as 200 OK instead of rejected by Multer fileFilter."
+    },
+    {
+      "id": "TC-23",
+      "feature": "Duplicate Upload & SHA-256 Hash",
+      "input": "Upload T_valid_10page.pdf twice",
+      "expected": "Identical 64-char SHA-256 & duplicate flagged",
+      "actual": "doc1_hash='sha256-1797053975404' vs doc2_hash='sha256-1797054025726' (200 OK, no duplicate check; hash is timestamp string)",
+      "status": "FAIL",
+      "evidence": "Uses 'sha256-' + Date.now() instead of crypto SHA-256 content hash."
+    },
+    {
+      "id": "TC-24A",
+      "feature": "Large Doc & Pipeline: 50-page Benchmark PDF",
+      "input": "T_bench_50p.pdf",
+      "expected": "Complete extraction & gate",
+      "actual": "10295.4 ms | pages=50 verified=12/41 auth=GENUINE_INSTITUTIONAL score=51.2",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-24B",
+      "feature": "Large Doc & Pipeline: SIRT Bhopal Real SSR (88p)",
+      "input": "naac-ssr-2024 (1)-1789872312854-84990107.pdf",
+      "expected": "Complete extraction & gate",
+      "actual": "11782.5 ms | pages=88 verified=15/41 auth=GENUINE_INSTITUTIONAL score=56.9",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-24C",
+      "feature": "Large Doc & Pipeline: Vimal Jyothi Real SSR (105p)",
+      "input": "Vimal Jyothi.pdf",
+      "expected": "Complete extraction & gate",
+      "actual": "20866.2 ms | pages=105 verified=22/49 auth=GENUINE_INSTITUTIONAL score=59.7",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-24D",
+      "feature": "Large Doc & Pipeline: 300-page Benchmark PDF",
+      "input": "T_bench_300p.pdf",
+      "expected": "Complete extraction & gate",
+      "actual": "8554.7 ms | pages=300 verified=12/41 auth=GENUINE_INSTITUTIONAL score=51.2",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-24E",
+      "feature": "Large Doc & Pipeline: Vimal Jyothi Dummy 360p (Demo Check)",
+      "input": "Vimal_Jyothi_Dummy_SSR_360_Pages-1788889593318-121217785.pdf",
+      "expected": "Complete extraction & gate",
+      "actual": "10014.8 ms | pages=360 verified=0/41 auth=DEMONSTRATION_ONLY score=32.1",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-24F",
+      "feature": "Large Doc & Pipeline: 600-page Benchmark PDF",
+      "input": "T_bench_600p.pdf",
+      "expected": "Complete extraction & gate",
+      "actual": "14690.1 ms | pages=600 verified=12/41 auth=GENUINE_INSTITUTIONAL score=51.2",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-25B",
+      "feature": "E2E Approval Workflow (HOD -> Principal -> Score Update)",
+      "input": "document_id=16",
+      "expected": "validation_status progresses & human_validation_score lifts readiness score",
+      "actual": "HOD=200, Principal=200 | finalScore: 60.2 -> 65.2 -> 75.2",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-25C",
+      "feature": "CORS Wildcard & Unescaped Payload Storage Check",
+      "input": "Origin: evil-attacker.example; XSS/SQLi strings",
+      "expected": "Restricted CORS & sanitized fields",
+      "actual": "CORS ACAO='*', inbox POST HTTP 200 (accepts raw <script> without Auth)",
+      "status": "FAIL",
+      "evidence": ""
+    },
+    {
+      "id": "TC-25",
+      "feature": "Document Deletion & Evidence Cleanup",
+      "input": "DELETE /api/documents/2",
+      "expected": "200 OK & linked evidence removed",
+      "actual": "HTTP 200, evidence count 41 -> 0",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-26A",
+      "feature": "RAG Query: '1.1.1 academic calendar and co'",
+      "input": "POST /api/documents/rag-query (doc_id=16)",
+      "expected": "Grounded answer or empty if irrelevant",
+      "actual": "HTTP 200 (40.6ms), sources=5, geminiUsed=False",
+      "status": "PASS",
+      "evidence": "\ud83d\udccb Grounded Evidentiary Evaluation \u2014 Metric 1.1.1 (Curricular Planning and Implementation Process & Academic Calendar Adherence | Weight: 20 "
+    },
+    {
+      "id": "TC-26B",
+      "feature": "RAG Query: '1.3.2 value added courses inte'",
+      "input": "POST /api/documents/rag-query (doc_id=16)",
+      "expected": "Grounded answer or empty if irrelevant",
+      "actual": "HTTP 200 (18.4ms), sources=5, geminiUsed=False",
+      "status": "PASS",
+      "evidence": "\ud83d\udccb Grounded Evidentiary Evaluation \u2014 Metric 1.3.2 (Percentage of Students Undertaking Project Work / Field Work / Internships | Weight: 15 Ma"
+    },
+    {
+      "id": "TC-26C",
+      "feature": "RAG Query: 'quantum pepperoni pizza crypto'",
+      "input": "POST /api/documents/rag-query (doc_id=16)",
+      "expected": "Grounded answer or empty if irrelevant",
+      "actual": "HTTP 200 (21.0ms), sources=5, geminiUsed=False",
+      "status": "FAIL",
+      "evidence": "\ud83d\udccb Grounded Evidentiary Evaluation \u2014 Metric Criterion 1 (Curricular Aspects Governance & Verification | Weight: 15 Marks)  \u2705 Verified Institu"
+    },
+    {
+      "id": "TC-27",
+      "feature": "Deterministic 5-Factor Formula Math",
+      "input": "document_id=16",
+      "expected": "Sum(weighted)==finalScore (75.2)",
+      "actual": "calc_sum=75.2 vs finalScore=75.2 | hardChecklist=43/52",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-28",
+      "feature": "SHAP Efficiency Axiom Check (1.1\u20132.7)",
+      "input": "GET /api/analytics/shap-explanation/all",
+      "expected": "Base + sum(SHAP) == Predicted",
+      "actual": "Tested 11 models, axiom mismatches=[] (Note: static KB values, not live 32-subset per doc)",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-29A",
+      "feature": "Report PDF+CSV: VJEC_ALL",
+      "input": "scope=ALL, doc_id=16",
+      "expected": "5p PDF, valid CSV, zero leaks",
+      "actual": "PDF=5p (25751B, 345.1ms), CSV=136 rows, mockLeak=False, csvUndef=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-29B",
+      "feature": "Report PDF+CSV: VJEC_CR2",
+      "input": "scope=2, doc_id=16",
+      "expected": "4p PDF, valid CSV, zero leaks",
+      "actual": "PDF=4p (18528B, 68.2ms), CSV=114 rows, mockLeak=False, csvUndef=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-29C",
+      "feature": "Report PDF+CSV: VJEC_CR1",
+      "input": "scope=1, doc_id=16",
+      "expected": "3p PDF, valid CSV, zero leaks",
+      "actual": "PDF=3p (14889B, 73.6ms), CSV=103 rows, mockLeak=False, csvUndef=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-29D",
+      "feature": "Report PDF+CSV: SIRT_ALL",
+      "input": "scope=ALL, doc_id=15",
+      "expected": "5p PDF, valid CSV, zero leaks",
+      "actual": "PDF=5p (24305B, 92.1ms), CSV=122 rows, mockLeak=False, csvUndef=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-29E",
+      "feature": "Report PDF+CSV: SYNTH_ALL",
+      "input": "scope=ALL, doc_id=11",
+      "expected": "5p PDF, valid CSV, zero leaks",
+      "actual": "PDF=5p (19031B, 83.0ms), CSV=120 rows, mockLeak=False, csvUndef=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-29F",
+      "feature": "Report PDF+CSV: UNREL_ALL",
+      "input": "scope=ALL, doc_id=8",
+      "expected": "5p PDF, valid CSV, zero leaks",
+      "actual": "PDF=5p (18572B, 68.1ms), CSV=120 rows, mockLeak=False, csvUndef=False",
+      "status": "PASS",
+      "evidence": ""
+    },
+    {
+      "id": "TC-30",
+      "feature": "Headless Chrome CDP Launch",
+      "input": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+      "expected": "Connect to DevTools",
+      "actual": "Could not attach CDP",
+      "status": "BLOCKED",
+      "evidence": ""
+    }
+  ],
+  "performance": [
+    {
+      "op": "Server Cold Boot",
+      "ms": 9601.7
+    },
+    {
+      "op": "Upload T_valid_10page.pdf",
+      "ms": 6942.9,
+      "mem_mb": 133.0
+    },
+    {
+      "op": "Upload T_scanned.pdf",
+      "ms": 73.1,
+      "mem_mb": 129.2
+    },
+    {
+      "op": "Upload T_mixed.pdf",
+      "ms": 7276.1,
+      "mem_mb": 139.4
+    },
+    {
+      "op": "Upload T_empty.pdf",
+      "ms": 40.4,
+      "mem_mb": 139.4
+    },
+    {
+      "op": "Upload T_corrupted.pdf",
+      "ms": 44.5,
+      "mem_mb": 139.1
+    },
+    {
+      "op": "Upload T_password.pdf",
+      "ms": 93.5,
+      "mem_mb": 140.4
+    },
+    {
+      "op": "Upload T_unrelated_invoice.pdf",
+      "ms": 40.4,
+      "mem_mb": 119.8
+    },
+    {
+      "op": "Upload T_contradictory.pdf",
+      "ms": 8439.6,
+      "mem_mb": 122.1
+    },
+    {
+      "op": "Upload T_prompt_injection.pdf",
+      "ms": 11390.7,
+      "mem_mb": 107.6
+    },
+    {
+      "op": "Upload T special & #1 (2025)!.pdf",
+      "ms": 15991.6,
+      "mem_mb": 75.4
+    },
+    {
+      "op": "Upload T_malicious.html",
+      "ms": 52.0,
+      "mem_mb": 75.8
+    },
+    {
+      "op": "Upload+Pipeline 50-page Benchmark PDF",
+      "ms": 10295.4,
+      "pages": 50,
+      "mem_mb": 81.1
+    },
+    {
+      "op": "Upload+Pipeline SIRT Bhopal Real SSR (88p)",
+      "ms": 11782.5,
+      "pages": 88,
+      "mem_mb": 152.3
+    },
+    {
+      "op": "Upload+Pipeline Vimal Jyothi Real SSR (105p)",
+      "ms": 20866.2,
+      "pages": 105,
+      "mem_mb": 35.6
+    },
+    {
+      "op": "Upload+Pipeline 300-page Benchmark PDF",
+      "ms": 8554.7,
+      "pages": 300,
+      "mem_mb": 69.7
+    },
+    {
+      "op": "Upload+Pipeline Vimal Jyothi Dummy 360p (Demo Check)",
+      "ms": 10014.8,
+      "pages": 360,
+      "mem_mb": 95.2
+    },
+    {
+      "op": "Upload+Pipeline 600-page Benchmark PDF",
+      "ms": 14690.1,
+      "pages": 600,
+      "mem_mb": 102.2
+    },
+    {
+      "op": "RAG Query (TC-26A)",
+      "ms": 40.6
+    },
+    {
+      "op": "RAG Query (TC-26B)",
+      "ms": 18.4
+    },
+    {
+      "op": "RAG Query (TC-26C)",
+      "ms": 21.0
+    },
+    {
+      "op": "PDF Gen VJEC_ALL",
+      "ms": 345.1
+    },
+    {
+      "op": "PDF Gen VJEC_CR2",
+      "ms": 68.2
+    },
+    {
+      "op": "PDF Gen VJEC_CR1",
+      "ms": 73.6
+    },
+    {
+      "op": "PDF Gen SIRT_ALL",
+      "ms": 92.1
+    },
+    {
+      "op": "PDF Gen SYNTH_ALL",
+      "ms": 83.0
+    },
+    {
+      "op": "PDF Gen UNREL_ALL",
+      "ms": 68.1
+    }
+  ]
+}

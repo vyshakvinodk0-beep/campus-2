@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Bell, CheckCircle2, AlertCircle, Clock, ArrowRight, ShieldCheck, X, Check, Filter } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { notificationAPI } from '../services/api';
+import { notificationAPI, adminAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 export const LoginAttentionModal = ({ popupData, onClose }) => {
@@ -54,7 +54,23 @@ const NotificationBell = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [data, setData] = useState({ unread_count: 0, action_required: [], recent_activity: [], system_alerts: [], login_popup: null });
   const [showPopup, setShowPopup] = useState(false);
+  const [remindedIds, setRemindedIds] = useState({});
   const panelRef = useRef(null);
+
+  const handleRemindReviewer = async (item) => {
+    try {
+      setRemindedIds(prev => ({ ...prev, [item.id]: 'loading' }));
+      await adminAPI.remindValidation({
+        document_id: item.doc_id,
+        target_role: item.target_role,
+        department: item.department || 'Computer Science & Engineering'
+      });
+      setRemindedIds(prev => ({ ...prev, [item.id]: 'done' }));
+    } catch (err) {
+      console.error('Failed to send reminder:', err);
+      setRemindedIds(prev => ({ ...prev, [item.id]: 'error' }));
+    }
+  };
 
   const fetchNotifications = async () => {
     try {
@@ -194,14 +210,50 @@ const NotificationBell = () => {
                       <h4 className="font-bold text-slate-900 text-xs">{item.title}</h4>
                       <p className="text-[11px] text-slate-600 leading-snug">{item.message}</p>
 
-                      <div className="pt-1 flex justify-end">
-                        <button
-                          onClick={() => handleActionClick(item.action_url)}
-                          className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center gap-1 transition-all shadow-xs"
-                        >
-                          <span>{item.action_text || 'Take Action'}</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </button>
+                      <div className="pt-1 flex items-center justify-between gap-2">
+                        {item.action_type === 'remind' ? (
+                          <>
+                            <span className="text-[10px] text-purple-700 font-bold flex items-center gap-1">
+                              <span>Target:</span>
+                              <span className="bg-purple-100 text-purple-800 px-1.5 py-0.2 rounded border border-purple-200">
+                                {item.target_role === 'HOD' ? 'HOD (CSE)' : item.target_role}
+                              </span>
+                            </span>
+                            <button
+                              onClick={() => handleRemindReviewer(item)}
+                              disabled={remindedIds[item.id] === 'loading' || remindedIds[item.id] === 'done'}
+                              className={`px-3 py-1.5 rounded-xl font-bold text-[11px] flex items-center gap-1.5 transition-all shadow-xs cursor-pointer ${
+                                remindedIds[item.id] === 'done'
+                                  ? 'bg-emerald-600 text-white cursor-default'
+                                  : 'bg-purple-600 hover:bg-purple-700 text-white'
+                              }`}
+                            >
+                              {remindedIds[item.id] === 'loading' ? (
+                                <span className="animate-pulse">Sending...</span>
+                              ) : remindedIds[item.id] === 'done' ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Reminded!</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Bell className="w-3 h-3" />
+                                  <span>{item.action_text || `Remind ${item.target_role}`}</span>
+                                </>
+                              )}
+                            </button>
+                          </>
+                        ) : (
+                          <div className="ml-auto">
+                            <button
+                              onClick={() => handleActionClick(item.action_url)}
+                              className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] flex items-center gap-1 transition-all shadow-xs cursor-pointer"
+                            >
+                              <span>{item.action_text || 'Take Action'}</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))

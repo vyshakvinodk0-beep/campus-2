@@ -1,6 +1,18 @@
 import fs from 'fs';
 import path from 'path';
+import { spawnSync } from 'child_process';
 import * as pdfParseModule from 'pdf-parse';
+
+export class PdfProcessingError extends Error {
+  public code: 'FILE_NOT_FOUND' | 'CORRUPTED_PDF' | 'ENCRYPTED_PDF' | 'EMPTY_PDF' | 'UNREADABLE_PDF';
+  constructor(code: PdfProcessingError['code'], message: string) {
+    super(message);
+    this.name = 'PdfProcessingError';
+    this.code = code;
+  }
+}
+
+const OCR_RAG_SCRIPT = path.resolve(process.cwd(), 'server', 'ocr_and_rag.py');
 
 export type DocumentType =
   | 'SUPPORTED_SSR'
@@ -45,7 +57,10 @@ export interface ExtractedPage {
   rank: PageRelevanceRank;
   topic: string;
   isCriterion1Relevant: boolean;
+  isCriterion2Relevant?: boolean;
   needsOcr: boolean;
+  usedOcr?: boolean;
+  ocrEngine?: string;
   ocrConfidence: number;
 }
 
@@ -81,6 +96,18 @@ export interface DocumentAnalysisResult {
     '1.4': number[];
     general: number[];
   };
+  criterion2Pages?: {
+    '2.1': number[];
+    '2.2': number[];
+    '2.3': number[];
+    '2.4': number[];
+    '2.5': number[];
+    '2.6': number[];
+    '2.7': number[];
+    general: number[];
+  };
+  ocrWarnings?: string[];
+  extractionEngine?: string;
   pages: ExtractedPage[];
   extractedFullText: string;
   textQualityScore: number;
@@ -143,7 +170,7 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
 
   // Detect exact NAAC metric headers on this page (e.g. 1.1.1, 1.2.1, 1.2.2, 1.3.1, 1.3.2, 1.4.1)
   const metricHeaders: string[] = [];
-  const metricHeaderMatches = text.match(/(?<![\d.])1\.[1-4]\.[1-3](?![\d.])/g);
+  const metricHeaderMatches = text.match(/(?<![\d.])(?:1\.[1-4]\.[1-4]|2\.[1-7]\.[1-3])(?![\d.])/g);
   if (metricHeaderMatches) {
     for (const m of metricHeaderMatches) {
       if (!metricHeaders.includes(m)) metricHeaders.push(m);
@@ -154,7 +181,7 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
   let criterion: string | undefined = undefined;
   if (text.match(/Criterion\s*1\b/i) || lowerText.includes('criterion 1 - curricular aspects') || lowerText.includes('quality indicator framework(qif) criterion 1')) {
     criterion = '1';
-  } else if (text.match(/Criterion\s*2\b/i) || lowerText.includes('criterion 2 - teaching-learning')) {
+  } else if (text.match(/Criterion\s*2\b/i) || lowerText.includes('criterion 2 - teaching-learning') || lowerText.includes('quality indicator framework(qif) criterion 2')) {
     criterion = '2';
   } else if (text.match(/Criterion\s*3\b/i) || lowerText.includes('criterion 3 - research')) {
     criterion = '3';
@@ -166,13 +193,17 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
     criterion = '6';
   } else if (text.match(/Criterion\s*7\b/i) || lowerText.includes('criterion 7 - institutional values')) {
     criterion = '7';
-  } else if (metricHeaders.length > 0) {
+  } else if (metricHeaders.some(m => m.startsWith('2.'))) {
+    criterion = '2';
+  } else if (metricHeaders.some(m => m.startsWith('1.'))) {
     criterion = '1';
   } else if (lowerText.includes('curricular aspects') || /(?<![\d.])1\.[1-4]\./.test(text)) {
     criterion = '1';
+  } else if (lowerText.includes('teaching-learning') || /(?<![\d.])2\.[1-7]\./.test(text)) {
+    criterion = '2';
   }
 
-  // Sub-Criterion detection within Criterion 1
+  // Sub-Criterion detection within Criterion 1 & 2
   let subCriterion: string | undefined = undefined;
   let topic = 'General Content';
 
@@ -188,6 +219,53 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
   } else if (metricHeaders.some(m => m.startsWith('1.4'))) {
     subCriterion = '1.4';
     topic = 'Stakeholder Feedback System & Action Taken Report (1.4)';
+  } else if (metricHeaders.some(m => m.startsWith('2.1'))) {
+    subCriterion = '2.1';
+    topic = 'Student Enrollment and Profile (2.1)';
+  } else if (metricHeaders.some(m => m.startsWith('2.2'))) {
+    subCriterion = '2.2';
+    topic = 'Catering to Student Diversity & Teacher Ratio (2.2)';
+  } else if (metricHeaders.some(m => m.startsWith('2.3'))) {
+    subCriterion = '2.3';
+    topic = 'Teaching-Learning Process & ICT Pedagogy (2.3)';
+  } else if (metricHeaders.some(m => m.startsWith('2.4'))) {
+    subCriterion = '2.4';
+    topic = 'Teacher Profile and Faculty Quality (2.4)';
+  } else if (metricHeaders.some(m => m.startsWith('2.5'))) {
+    subCriterion = '2.5';
+    topic = 'Evaluation Process and Assessment Reforms (2.5)';
+  } else if (metricHeaders.some(m => m.startsWith('2.6'))) {
+    subCriterion = '2.6';
+    topic = 'Student Performance & Learning Outcomes PO-CO (2.6)';
+  } else if (metricHeaders.some(m => m.startsWith('2.7'))) {
+    subCriterion = '2.7';
+    topic = 'Online Student Satisfaction Survey SSS (2.7)';
+  } else if (criterion === '2' || lowerText.includes('teaching-learning') || lowerText.includes('enrolment percentage') || lowerText.includes('student- full time teacher ratio') || lowerText.includes('program outcomes') || lowerText.includes('student satisfaction survey')) {
+    if (lowerText.includes('satisfaction survey') || text.includes('2.7')) {
+      subCriterion = '2.7';
+      topic = 'Online Student Satisfaction Survey SSS (2.7)';
+    } else if (lowerText.includes('program outcomes') || lowerText.includes('course outcomes') || lowerText.includes('pass percentage') || text.includes('2.6')) {
+      subCriterion = '2.6';
+      topic = 'Student Performance & Learning Outcomes PO-CO (2.6)';
+    } else if (lowerText.includes('internal assessment') || lowerText.includes('examination related grievances') || text.includes('2.5')) {
+      subCriterion = '2.5';
+      topic = 'Evaluation Process and Assessment Reforms (2.5)';
+    } else if (lowerText.includes('full-time teachers') || lowerText.includes('sanctioned posts') || lowerText.includes('teaching experience') || text.includes('2.4')) {
+      subCriterion = '2.4';
+      topic = 'Teacher Profile and Faculty Quality (2.4)';
+    } else if (lowerText.includes('student centric methods') || lowerText.includes('experiential learning') || lowerText.includes('ict enabled') || text.includes('2.3')) {
+      subCriterion = '2.3';
+      topic = 'Teaching-Learning Process & ICT Pedagogy (2.3)';
+    } else if (lowerText.includes('advanced learners') || lowerText.includes('slow learners') || lowerText.includes('teacher ratio') || text.includes('2.2')) {
+      subCriterion = '2.2';
+      topic = 'Catering to Student Diversity & Teacher Ratio (2.2)';
+    } else if (lowerText.includes('enrolment') || lowerText.includes('reserved categories') || text.includes('2.1')) {
+      subCriterion = '2.1';
+      topic = 'Student Enrollment and Profile (2.1)';
+    } else {
+      topic = 'Teaching-Learning and Evaluation Narrative';
+    }
+    if (!criterion) criterion = '2';
   } else if (criterion === '1' || lowerText.includes('curricul') || lowerText.includes('syllabus') || lowerText.includes('board of studies') || lowerText.includes('feedback') || lowerText.includes('ethics') || lowerText.includes('gender') || lowerText.includes('environment')) {
     if (lowerText.includes('professional ethics') || lowerText.includes('gender equality') || lowerText.includes('gender') || lowerText.includes('human values') || lowerText.includes('crosscutting') || lowerText.includes('cross-cutting') || lowerText.includes('project work') || lowerText.includes('field work') || lowerText.includes('internship') || text.includes('1.3')) {
       subCriterion = '1.3';
@@ -210,7 +288,7 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
       if (!criterion) criterion = '1';
     }
   } else if (criterion) {
-    topic = `NAAC Criterion ${criterion} (Outside Criterion 1 Scope)`;
+    topic = `NAAC Criterion ${criterion} Content`;
   } else if (lowerText.includes('introduction') || lowerText.includes('about the institution') || lowerText.includes('vision & mission') || lowerText.includes('preface')) {
     topic = 'Institutional Introduction / Preface';
   }
@@ -219,10 +297,10 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
   let rank: PageRelevanceRank = 'IRRELEVANT';
   let isCriterion1Relevant = false;
 
-  if (metricHeaders.length > 0 || (criterion === '1' && subCriterion)) {
+  if (metricHeaders.length > 0 || ((criterion === '1' || criterion === '2') && subCriterion)) {
     rank = 'HIGH_RELEVANCE';
     isCriterion1Relevant = true;
-  } else if (criterion === '1') {
+  } else if (criterion === '1' || criterion === '2') {
     rank = 'HIGH_RELEVANCE';
     isCriterion1Relevant = true;
   } else if (
@@ -234,11 +312,16 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
     lowerText.includes('cbcs') ||
     lowerText.includes('value added') ||
     lowerText.includes('crosscutting') ||
-    lowerText.includes('internship')
+    lowerText.includes('internship') ||
+    lowerText.includes('enrolment') ||
+    lowerText.includes('full-time teacher') ||
+    lowerText.includes('experiential learning') ||
+    lowerText.includes('program outcome') ||
+    lowerText.includes('student satisfaction')
   ) {
     rank = 'MEDIUM_RELEVANCE';
     isCriterion1Relevant = true;
-  } else if (lowerText.includes('academic') || lowerText.includes('department') || lowerText.includes('faculty') || lowerText.includes('programme')) {
+  } else if (lowerText.includes('academic') || lowerText.includes('department') || lowerText.includes('faculty') || lowerText.includes('programme') || lowerText.includes('evaluation')) {
     rank = 'LOW_RELEVANCE';
     isCriterion1Relevant = false;
   } else {
@@ -249,7 +332,9 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
   // Check OCR requirement for this page
   const wordCount = text.split(/\s+/).filter(Boolean).length;
   const needsOcr = wordCount < 15 && text.length > 0;
-  const ocrConfidence = needsOcr ? 88.0 : 98.0;
+  const ocrConfidence = needsOcr ? 0 : (text.length > 0 ? 98.0 : 0);
+
+  const isCriterion2Relevant = criterion === '2' || (subCriterion ? subCriterion.startsWith('2.') : false);
 
   return {
     pageNumber: pageNum,
@@ -263,6 +348,7 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
     rank,
     topic,
     isCriterion1Relevant,
+    isCriterion2Relevant,
     needsOcr,
     ocrConfidence
   };
@@ -271,90 +357,136 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
 export async function parsePdfDocument(filePath: string, originalName?: string): Promise<DocumentAnalysisResult> {
   const fullPath = path.isAbsolute(filePath) ? filePath : path.join(process.cwd(), filePath);
   const docOriginalName = originalName || path.basename(filePath);
-  
+
   if (!fs.existsSync(fullPath)) {
-    throw new Error(`File not found at ${fullPath}`);
+    throw new PdfProcessingError('FILE_NOT_FOUND', `File not found at ${fullPath}`);
   }
 
-  const dataBuffer = fs.readFileSync(fullPath);
-  
+  const stat = fs.statSync(fullPath);
+  if (stat.size === 0) {
+    throw new PdfProcessingError('EMPTY_PDF', 'Uploaded PDF file is empty (0 bytes).');
+  }
+
   const pages: ExtractedPage[] = [];
   let fullText = '';
-  let totalPages = 1;
+  let totalPages = 0;
+  let pyOcrPagesCount = 0;
+  let pyTextPagesCount = 0;
+  let pyAvgOcrConf: number | null = null;
+  let ocrWarnings: string[] = [];
+  let extractionEngine = 'pymupdf+selective_ocr';
+  let usedPython = false;
 
-  // Resolve PDFParse class or legacy function
+  // 1. Primary Extraction: PyMuPDF + OpenCV + Selective Tesseract / Cached Local EasyOCR
   try {
-    const PDFParseClass: any = (pdfParseModule as any).PDFParse || (pdfParseModule as any).default?.PDFParse;
+    const proc = spawnSync('python', [OCR_RAG_SCRIPT, '--extract', fullPath, 'true'], {
+      timeout: 180000,
+      encoding: 'utf-8',
+      windowsHide: true,
+      maxBuffer: 50 * 1024 * 1024
+    });
 
-    if (typeof PDFParseClass === 'function') {
-      const parser = new PDFParseClass({ data: dataBuffer });
-      try {
-        const parsed = await parser.getText();
-        fullText = parsed.text || '';
-        totalPages = parsed.total || (parsed.pages ? parsed.pages.length : 1);
-        
-        if (parsed.pages && Array.isArray(parsed.pages) && parsed.pages.length > 0) {
-          for (const p of parsed.pages) {
-            const pageNum = p.num || p.pageNumber || (pages.length + 1);
-            pages.push(classifyPageContent(pageNum, p.text || ''));
-          }
-        }
-      } finally {
-        if (typeof parser.destroy === 'function') {
-          try {
-            await parser.destroy();
-          } catch {
-            // ignore destroy errors
-          }
-        }
+    if (proc.error) {
+      throw proc.error;
+    }
+    const rawOut = (proc.stdout || '').trim();
+    const jsonLine = rawOut.split('\n').reverse().find(l => l.trim().startsWith('{')) || '';
+    if (jsonLine) {
+      const parsedPy = JSON.parse(jsonLine);
+      if (parsedPy.error) {
+        const code = (['FILE_NOT_FOUND', 'CORRUPTED_PDF', 'ENCRYPTED_PDF', 'EMPTY_PDF'].includes(parsedPy.error)
+          ? parsedPy.error
+          : 'UNREADABLE_PDF') as PdfProcessingError['code'];
+        throw new PdfProcessingError(code, parsedPy.message || 'Unable to read uploaded PDF.');
       }
-    } else {
-      const pdfParseFunc: any = typeof pdfParseModule === 'function' ? pdfParseModule : (pdfParseModule as any).default;
-      if (typeof pdfParseFunc === 'function') {
-        const parsed = await pdfParseFunc(dataBuffer);
-        fullText = parsed.text || '';
-        totalPages = parsed.numpages || 1;
+      if (parsedPy.ok && Array.isArray(parsedPy.pages)) {
+        usedPython = true;
+        totalPages = Number(parsedPy.totalPages || parsedPy.pages.length || 0);
+        pyOcrPagesCount = Number(parsedPy.ocrPagesCount || 0);
+        pyTextPagesCount = Number(parsedPy.textPagesCount || 0);
+        pyAvgOcrConf = typeof parsedPy.avgOcrConfidence === 'number' ? parsedPy.avgOcrConfidence : null;
+        ocrWarnings = Array.isArray(parsedPy.ocrWarnings) ? parsedPy.ocrWarnings : [];
+        extractionEngine = parsedPy.engine || 'pymupdf+selective_ocr';
+
+        for (const p of parsedPy.pages) {
+          const ep = classifyPageContent(Number(p.pageNumber || pages.length + 1), String(p.text || ''));
+          ep.usedOcr = Boolean(p.usedOcr);
+          ep.needsOcr = Boolean(p.usedOcr) || (Boolean(p.hasImages) && String(p.text || '').trim().length < 50);
+          ep.ocrEngine = p.ocrEngine || 'pymupdf_native';
+          ep.ocrConfidence = typeof p.ocrConfidence === 'number' ? p.ocrConfidence : ep.ocrConfidence;
+          pages.push(ep);
+        }
+        fullText = pages.map(p => p.text).filter(Boolean).join('\n\n');
       }
     }
-  } catch (pdfErr) {
-    console.warn('PDF parser notice (attempting string buffer fallback):', (pdfErr as any)?.message || pdfErr);
-    // Fallback: Attempt extracting text directly from buffer (e.g. text/docx/scanned streams)
-    const rawBufferStr = dataBuffer.toString('utf-8');
-    const printableChars = rawBufferStr.replace(/[^\x20-\x7E\t\n\r]/g, ' ');
-    if (printableChars.trim().length > 30) {
-      fullText = printableChars;
-    } else {
-      fullText = `Institutional Document: ${originalName}\nUploaded for NAAC SSR Criterion 1 Evaluation.`;
+  } catch (pyErr) {
+    if (pyErr instanceof PdfProcessingError) {
+      throw pyErr;
     }
-    totalPages = 1;
+    console.warn('PyMuPDF/OCR extraction unavailable, attempting pdf-parse fallback:', (pyErr as any)?.message || pyErr);
   }
 
-  // Fallback: If page extraction didn't populate pages but fullText exists
-  if (pages.length === 0 && fullText) {
-    const chunks = fullText.split(/\f|\n--\s*\d+\s*of\s*\d+\s*--\n/);
-    if (chunks.length > 1) {
-      totalPages = chunks.length;
-      chunks.forEach((chunk, i) => {
-        pages.push(classifyPageContent(i + 1, chunk));
-      });
-    } else {
-      pages.push(classifyPageContent(1, fullText));
+  // 2. Fallback: pdf-parse (digital text only; never returns raw binary bytes or fake placeholder text!)
+  if (!usedPython) {
+    extractionEngine = 'pdf-parse_fallback';
+    const dataBuffer = fs.readFileSync(fullPath);
+    try {
+      const PDFParseClass: any = (pdfParseModule as any).PDFParse || (pdfParseModule as any).default?.PDFParse;
+      if (typeof PDFParseClass === 'function') {
+        const parser = new PDFParseClass({ data: dataBuffer });
+        try {
+          const parsed = await parser.getText();
+          fullText = parsed.text || '';
+          totalPages = parsed.total || (parsed.pages ? parsed.pages.length : 0);
+          if (parsed.pages && Array.isArray(parsed.pages) && parsed.pages.length > 0) {
+            for (const p of parsed.pages) {
+              const pageNum = p.num || p.pageNumber || (pages.length + 1);
+              pages.push(classifyPageContent(pageNum, p.text || ''));
+            }
+          }
+        } finally {
+          if (typeof parser.destroy === 'function') {
+            try { await parser.destroy(); } catch { /* ignore */ }
+          }
+        }
+      } else {
+        const pdfParseFunc: any = typeof pdfParseModule === 'function' ? pdfParseModule : (pdfParseModule as any).default;
+        if (typeof pdfParseFunc === 'function') {
+          const parsed = await pdfParseFunc(dataBuffer);
+          fullText = parsed.text || '';
+          totalPages = parsed.numpages || 0;
+        }
+      }
+    } catch (pdfErr: any) {
+      const msg = String(pdfErr?.message || pdfErr || '');
+      if (/password|encrypt/i.test(msg)) {
+        throw new PdfProcessingError('ENCRYPTED_PDF', 'PDF is password-protected or encrypted. Upload an unlocked PDF.');
+      }
+      throw new PdfProcessingError('CORRUPTED_PDF', `Uploaded PDF could not be parsed: ${msg.slice(0, 160)}`);
+    }
+
+    if (pages.length === 0 && fullText) {
+      const chunks = fullText.split(/\f|\n--\s*\d+\s*of\s*\d+\s*--\n/);
+      totalPages = Math.max(totalPages, chunks.length);
+      chunks.forEach((chunk, i) => pages.push(classifyPageContent(i + 1, chunk)));
     }
   }
 
-  // If completely empty
+  if (totalPages <= 0) {
+    throw new PdfProcessingError('EMPTY_PDF', 'PDF contains zero readable pages.');
+  }
+
   if (pages.length === 0) {
     pages.push(classifyPageContent(1, ''));
   }
 
-  // Structural SSR Criterion Section Reconciliation across sequential pages
+  // Structural SSR Criterion Section Reconciliation across sequential pages (preserves Criteria 1 AND 2)
   let detectedCriterionSection: string | undefined = undefined;
   for (let i = 0; i < pages.length; i++) {
     const p = pages[i];
     const text = p.text;
     const lower = text.toLowerCase();
 
-    // Check if a Criterion section boundary starts on this page
     const critMatch = text.match(/(?:^|\n|\s)Criterion\s*([1-7])\b/i);
     if (critMatch) {
       detectedCriterionSection = critMatch[1];
@@ -366,19 +498,25 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
       if (detectedCriterionSection === '1') {
         p.criterion = '1';
         p.isCriterion1Relevant = true;
-        p.rank = p.metricHeaders.length > 0 ? 'HIGH_RELEVANCE' : 'MEDIUM_RELEVANCE';
+        p.rank = (p.metricHeaders?.length || 0) > 0 ? 'HIGH_RELEVANCE' : 'MEDIUM_RELEVANCE';
+      } else if (detectedCriterionSection === '2') {
+        p.criterion = '2';
+        p.isCriterion2Relevant = true;
+        p.isCriterion1Relevant = false;
+        p.rank = (p.metricHeaders?.length || 0) > 0 ? 'HIGH_RELEVANCE' : 'MEDIUM_RELEVANCE';
       } else if (detectedCriterionSection === 'ANNEXURE') {
         p.criterion = 'ANNEXURE';
-        if (p.metricHeaders.length > 0) {
-          p.isCriterion1Relevant = true;
+        if ((p.metricHeaders?.length || 0) > 0) {
+          p.isCriterion1Relevant = p.metricHeaders!.some(m => m.startsWith('1.'));
+          p.isCriterion2Relevant = p.metricHeaders!.some(m => m.startsWith('2.'));
           p.rank = 'HIGH_RELEVANCE';
         } else {
           p.isCriterion1Relevant = false;
         }
       } else {
-        // Criteria 2, 3, 4, 5, 6, 7
         p.criterion = detectedCriterionSection;
         p.isCriterion1Relevant = false;
+        p.isCriterion2Relevant = false;
         p.rank = 'IRRELEVANT';
       }
     }
@@ -426,31 +564,31 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
     }
   }
 
-  // Extract Academic Year / Assessment Cycle if stated
-  let academicYear = '2024-25';
+  // Extract Academic Year / Assessment Cycle if stated (never invent a year when absent)
+  let academicYear: string | undefined = undefined;
   const ayMatch = fullText.match(/\b(20\d\d\s*[-–/]\s*(?:20)?\d\d)\b/);
   if (ayMatch) {
     academicYear = ayMatch[1].replace(/\s+/g, '');
   }
 
-  // Pre-compute textQualityScore early so it can be used in authenticity signal detection below.
-  // Note: isUnsupported is not yet declared at this point, so we use word-density heuristic only.
-  // Documents with very little text will naturally have a low earlyAvgWordsPerPage.
-  const earlyAvgWordsPerPage = totalPages > 0 ? fullText.split(/\s+/).length / totalPages : 0;
-  const textQualityScore = Math.min(99, Math.max(45, Math.round(50 + Math.min(49, earlyAvgWordsPerPage / 4))));
+  const trimmedWords = fullText.trim() ? fullText.trim().split(/\s+/).length : 0;
+  const earlyAvgWordsPerPage = totalPages > 0 ? trimmedWords / totalPages : 0;
+  const textQualityScore = trimmedWords === 0
+    ? 0
+    : Math.min(99, Math.max(20, Math.round(40 + Math.min(59, earlyAvgWordsPerPage / 4))));
 
   const demoSignalsSet = new Set<string>();
   const authenticSignalsSet = new Set<string>();
 
   // Check signals in filename and full text
   for (const sig of DEMO_SIGNALS_PATTERNS) {
-    if (sig.pattern.test(originalName) || sig.pattern.test(fullText)) {
+    if (sig.pattern.test(docOriginalName) || sig.pattern.test(fullText)) {
       demoSignalsSet.add(sig.label);
     }
   }
 
   for (const sig of INSTITUTIONAL_AUTHENTICITY_PATTERNS) {
-    if (sig.pattern.test(originalName) || sig.pattern.test(fullText)) {
+    if (sig.pattern.test(docOriginalName) || sig.pattern.test(fullText)) {
       authenticSignalsSet.add(sig.label);
     }
   }
@@ -524,38 +662,61 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
     general: [] as number[]
   };
 
+  const criterion2Pages = {
+    '2.1': [] as number[],
+    '2.2': [] as number[],
+    '2.3': [] as number[],
+    '2.4': [] as number[],
+    '2.5': [] as number[],
+    '2.6': [] as number[],
+    '2.7': [] as number[],
+    general: [] as number[]
+  };
+
   const relevantPages: number[] = [];
   const ignoredPages: { page: number; reason: string }[] = [];
   const pageRelevanceMap: PageRelevanceInfo[] = [];
 
-  let ocrPagesCount = 0;
-  let textPagesCount = 0;
+  let ocrPagesCount = usedPython ? pyOcrPagesCount : 0;
+  let textPagesCount = usedPython ? pyTextPagesCount : 0;
 
   pages.forEach(p => {
-    if (p.needsOcr) {
-      ocrPagesCount++;
-    } else {
-      textPagesCount++;
+    if (!usedPython) {
+      if (p.needsOcr) {
+        ocrPagesCount++;
+      } else if (p.text.trim().length > 0) {
+        textPagesCount++;
+      }
     }
 
     if (p.criterion && detectedCriteria[p.criterion]) {
       detectedCriteria[p.criterion].push(p.pageNumber);
     }
-    if (p.criterion === '1' || (!p.criterion && p.subCriterion)) {
+    if (p.criterion === '1' || (!p.criterion && p.subCriterion?.startsWith('1.'))) {
       if (p.subCriterion === '1.1') criterion1Pages['1.1'].push(p.pageNumber);
       else if (p.subCriterion === '1.2') criterion1Pages['1.2'].push(p.pageNumber);
       else if (p.subCriterion === '1.3') criterion1Pages['1.3'].push(p.pageNumber);
       else if (p.subCriterion === '1.4') criterion1Pages['1.4'].push(p.pageNumber);
       else criterion1Pages.general.push(p.pageNumber);
+    } else if (p.criterion === '2' || (!p.criterion && p.subCriterion?.startsWith('2.'))) {
+      if (p.subCriterion === '2.1') criterion2Pages['2.1'].push(p.pageNumber);
+      else if (p.subCriterion === '2.2') criterion2Pages['2.2'].push(p.pageNumber);
+      else if (p.subCriterion === '2.3') criterion2Pages['2.3'].push(p.pageNumber);
+      else if (p.subCriterion === '2.4') criterion2Pages['2.4'].push(p.pageNumber);
+      else if (p.subCriterion === '2.5') criterion2Pages['2.5'].push(p.pageNumber);
+      else if (p.subCriterion === '2.6') criterion2Pages['2.6'].push(p.pageNumber);
+      else if (p.subCriterion === '2.7') criterion2Pages['2.7'].push(p.pageNumber);
+      else criterion2Pages.general.push(p.pageNumber);
     }
 
-    if (p.isCriterion1Relevant) {
+    const isC1OrC2Relevant = p.isCriterion1Relevant || Boolean(p.isCriterion2Relevant);
+    if (isC1OrC2Relevant) {
       relevantPages.push(p.pageNumber);
     } else {
       ignoredPages.push({
         page: p.pageNumber,
-        reason: p.criterion && p.criterion !== '1' 
-          ? `NAAC Criterion ${p.criterion} content (Outside Criterion 1 Scope)`
+        reason: p.criterion && p.criterion !== '1' && p.criterion !== '2'
+          ? `NAAC Criterion ${p.criterion} content (Outside Criteria 1 & 2 Scope)`
           : p.topic
       });
     }
@@ -564,7 +725,7 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
       pageNumber: p.pageNumber,
       rank: p.rank,
       topic: p.topic,
-      isCriterion1Relevant: p.isCriterion1Relevant,
+      isCriterion1Relevant: isC1OrC2Relevant,
       needsOcr: p.needsOcr,
       ocrConfidence: p.ocrConfidence,
       extractedSnippet: p.text.slice(0, 120).replace(/\s+/g, ' ').trim()
@@ -602,7 +763,12 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
   let relevanceReason = '';
   let isUnsupported = false;
 
-  if (isUnsupportedKeywords || (!hasCurricularKeywords && lowerFullText.length < 50)) {
+  if (trimmedWords === 0) {
+    documentType = 'UNREADABLE_DOCUMENT';
+    relevance = 'NOT_RELEVANT';
+    relevanceReason = 'No extractable text or readable OCR content was found in the uploaded PDF.';
+    isUnsupported = true;
+  } else if (isUnsupportedKeywords || (!hasCurricularKeywords && lowerFullText.length < 50)) {
     documentType = 'UNSUPPORTED_DOCUMENT';
     relevance = 'NOT_RELEVANT';
     relevanceReason = 'The uploaded document does not contain institutional, academic, curricular, or NAAC accreditation evidence required for Criterion 1 analysis.';
@@ -652,7 +818,10 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
   let processingDecision: ProcessingDecision = 'DIGITAL_TEXT';
   let recommendedProcessingMode: RecommendedProcessingMode = 'DIGITAL_TEXT';
 
-  if (ocrPagesCount > 0 && textPagesCount > 0) {
+  if (trimmedWords === 0) {
+    processingDecision = 'UNREADABLE';
+    recommendedProcessingMode = 'OCR';
+  } else if (ocrPagesCount > 0 && textPagesCount > 0) {
     processingDecision = 'MIXED_DOCUMENT';
     recommendedProcessingMode = 'HYBRID';
   } else if (ocrPagesCount > 0 && textPagesCount === 0) {
@@ -666,11 +835,12 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
     recommendedProcessingMode = 'DIGITAL_TEXT';
   }
 
-  // Calculate Text & Readability scores based on character density and word validity
-  const avgWordsPerPage = totalPages > 0 ? fullText.split(/\s+/).length / totalPages : 0;
-  // textQualityScore already computed above (hoisted for use in authenticity detection)
-  const ocrQualityScore = Math.min(98, Math.max(85, Math.round(textQualityScore - 1)));
-  const readabilityScore = Math.min(98, Math.max(88, Math.round((textQualityScore + ocrQualityScore) / 2)));
+  const ocrQualityScore = trimmedWords === 0
+    ? 0
+    : (pyAvgOcrConf !== null ? Math.round(pyAvgOcrConf) : Math.min(98, Math.max(0, textQualityScore - 1)));
+  const readabilityScore = trimmedWords === 0
+    ? 0
+    : Math.min(99, Math.max(0, Math.round((textQualityScore + ocrQualityScore) / 2)));
 
   return {
     filename: docOriginalName,
@@ -693,6 +863,9 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
     pageRelevanceMap,
     detectedCriteria,
     criterion1Pages,
+    criterion2Pages,
+    ocrWarnings,
+    extractionEngine,
     pages,
     extractedFullText: fullText,
     textQualityScore,

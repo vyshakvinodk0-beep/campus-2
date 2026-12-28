@@ -8,16 +8,18 @@ const SubCriteriaCard = ({ analysis }) => {
   const {
     sub_criterion = '1.1',
     title = 'Curricular Planning & Implementation',
-    score = 75,
-    readiness_score = 75,
-    status = 'On Track',
-    summary = 'Curricular aspects documentation verified with syllabus revision records.',
-    metrics_count = 3,
-    verified_count = 2,
-    gap_count = 1
+    score = 0,
+    readiness_score,
+    summary = 'No substantiated documentary evidence uploaded for this sub-criterion yet.',
+    metrics_count,
+    verified_count,
+    evidence_count = 0,
+    gap_count = 0
   } = analysis;
 
-  const currentScore = readiness_score || score;
+  const currentScore = Number(readiness_score ?? score ?? 0);
+  const resolvedVerified = verified_count ?? evidence_count ?? 0;
+  const resolvedTotal = metrics_count ?? 0;
 
   const getScoreColor = (val) => {
     if (val >= 75) return 'text-emerald-700 bg-emerald-50 border-emerald-200';
@@ -59,12 +61,12 @@ const SubCriteriaCard = ({ analysis }) => {
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px] font-medium text-slate-600">
             <span>Verified Progress</span>
-            <span className="font-bold text-slate-800">{verified_count} / {metrics_count || 4} Metrics</span>
+            <span className="font-bold text-slate-800">{resolvedVerified} / {resolvedTotal} Checkpoints</span>
           </div>
           <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-500 ${getProgressColor(currentScore)}`}
-              style={{ width: `${Math.min(100, Math.max(5, currentScore))}%` }}
+              style={{ width: `${currentScore > 0 ? Math.min(100, Math.max(5, currentScore)) : 0}%` }}
             />
           </div>
         </div>
@@ -85,7 +87,7 @@ const SubCriteriaCard = ({ analysis }) => {
           </div>
 
           <Link
-            to={`/criterion/${sub_criterion}`}
+            to={`/sub-criterion/${sub_criterion}`}
             className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1 group"
           >
             <span>Deep Dive</span>

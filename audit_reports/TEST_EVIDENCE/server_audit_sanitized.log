@@ -1,0 +1,12 @@
+=======================================================
+ CampusInsight AI — Platform Server Active             
+ Web & API Server running at http://localhost:3123  
+ Local IPv4 URL: http://127.0.0.1:3123              
+ Integrated Python Engines:                            
+   - server/evidence_registry.py (Integrity Firewall)  
+   - server/analytics_engine.py (Explainable AI / SHAP)
+   - server/regression_tests.py (Python Test Suite)    
+=======================================================
+PDF parser notice (attempting string buffer fallback): Invalid PDF structure.
+PDF parser notice (attempting string buffer fallback): No password given
+PDF parser notice (attempting string buffer fallback): Invalid PDF structure.

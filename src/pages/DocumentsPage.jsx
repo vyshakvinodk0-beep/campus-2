@@ -2,10 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { documentAPI, reportsAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import DocumentUploader from '../components/DocumentUploader';
-import { 
-  Files, Upload, CheckCircle2, AlertCircle, Clock, ShieldCheck, 
-  Trash2, Download, Eye, RefreshCw, X, Filter, FileText, Check, 
-  AlertTriangle, RotateCcw, Building2, User 
+import { triggerBlobDownload, extractBlobErrorMessage } from '../utils/download';
+import {
+  Files, Upload, CheckCircle2, AlertCircle, Clock, ShieldCheck,
+  Trash2, Download, Eye, RefreshCw, X, Filter, FileText, Check,
+  AlertTriangle, RotateCcw, Building2, User, ExternalLink, Loader2
 } from 'lucide-react';
 
 const DocumentsPage = ({ isDemoMode }) => {
@@ -20,6 +21,7 @@ const DocumentsPage = ({ isDemoMode }) => {
   const [actionType, setActionType] = useState(null); // 'reject_hod' | 'revision_hod'
   const [actionReason, setActionReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [downloadingDocId, setDownloadingDocId] = useState(null);
 
   const fetchDocuments = async () => {
     setLoading(true);
@@ -119,7 +121,7 @@ const DocumentsPage = ({ isDemoMode }) => {
 
   return (
     <div className="space-y-8 pb-12 font-sans">
-      
+
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
@@ -127,7 +129,7 @@ const DocumentsPage = ({ isDemoMode }) => {
             <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
               Evidence Repository
             </span>
-            <span className="text-xs text-slate-500 font-medium">NAAC Criterion 1 Grounding</span>
+            <span className="text-xs text-slate-500 font-medium">NAAC Criteria 1 & 2 Grounding (450 Marks)</span>
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">Institutional Documents & OCR</h1>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -164,11 +166,22 @@ const DocumentsPage = ({ isDemoMode }) => {
               onChange={(e) => setSubFilter(e.target.value)}
               className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-800 focus:outline-none"
             >
-              <option value="All">All Sub-Criteria</option>
-              <option value="1.1">1.1 Curriculum Design</option>
-              <option value="1.2">1.2 Academic Flexibility</option>
-              <option value="1.3">1.3 Curriculum Enrichment</option>
-              <option value="1.4">1.4 Feedback System</option>
+              <option value="All">All Sub-Criteria (Criteria 1 & 2)</option>
+              <optgroup label="Criterion 1 (100 Marks)">
+                <option value="1.1">1.1 Curriculum Design</option>
+                <option value="1.2">1.2 Academic Flexibility</option>
+                <option value="1.3">1.3 Curriculum Enrichment</option>
+                <option value="1.4">1.4 Feedback System</option>
+              </optgroup>
+              <optgroup label="Criterion 2 (350 Marks)">
+                <option value="2.1">2.1 Student Enrollment & Profile</option>
+                <option value="2.2">2.2 Catering to Student Diversity</option>
+                <option value="2.3">2.3 Teaching-Learning Process</option>
+                <option value="2.4">2.4 Teacher Profile & Quality</option>
+                <option value="2.5">2.5 Evaluation Process & Reforms</option>
+                <option value="2.6">2.6 Student Performance & Outcomes</option>
+                <option value="2.7">2.7 Student Satisfaction Survey</option>
+              </optgroup>
             </select>
           </div>
 
@@ -193,11 +206,10 @@ const DocumentsPage = ({ isDemoMode }) => {
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'Pending HOD Validation' ? 'All' : 'Pending HOD Validation')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                statusFilter === 'Pending HOD Validation'
-                  ? 'bg-blue-600 text-white shadow-2xs'
-                  : 'bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200'
-              }`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${statusFilter === 'Pending HOD Validation'
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200'
+                }`}
             >
               🎓 Needs HOD Review
             </button>
@@ -207,11 +219,10 @@ const DocumentsPage = ({ isDemoMode }) => {
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'Pending Principal Validation' ? 'All' : 'Pending Principal Validation')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                statusFilter === 'Pending Principal Validation'
-                  ? 'bg-amber-600 text-white shadow-2xs'
-                  : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
-              }`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${statusFilter === 'Pending Principal Validation'
+                ? 'bg-amber-600 text-white shadow-2xs'
+                : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'
+                }`}
             >
               🏛️ Needs Principal Seal
             </button>
@@ -221,11 +232,10 @@ const DocumentsPage = ({ isDemoMode }) => {
             <button
               type="button"
               onClick={() => setStatusFilter(statusFilter === 'Revision Requested' ? 'All' : 'Revision Requested')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                statusFilter === 'Revision Requested'
-                  ? 'bg-purple-600 text-white shadow-2xs'
-                  : 'bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200'
-              }`}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${statusFilter === 'Revision Requested'
+                ? 'bg-purple-600 text-white shadow-2xs'
+                : 'bg-purple-50 text-purple-900 hover:bg-purple-100 border border-purple-200'
+                }`}
             >
               ⚠️ Revision Needed
             </button>
@@ -262,7 +272,7 @@ const DocumentsPage = ({ isDemoMode }) => {
               ) : (
                 documents.map((doc) => (
                   <tr key={doc.id} className="hover:bg-slate-50/70 transition-colors">
-                    
+
                     {/* Document Details */}
                     <td className="py-4 px-4 max-w-xs">
                       <div className="flex items-start gap-2.5">
@@ -336,7 +346,7 @@ const DocumentsPage = ({ isDemoMode }) => {
                     {/* Actions & Workflow Buttons */}
                     <td className="py-4 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
-                        
+
                         {/* View Text Preview */}
                         <button
                           onClick={() => { setSelectedDoc(doc); setShowTextModal(true); }}
@@ -346,15 +356,41 @@ const DocumentsPage = ({ isDemoMode }) => {
                           <Eye className="w-4 h-4" />
                         </button>
 
-                        {/* Download Report */}
-                        <a
-                          href={`/api/reports/download-pdf/${doc.id}`}
-                          download
-                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
+                        {/* Open Source PDF (authenticated blob fetch) */}
+                        <button
+                          type="button"
+                          onClick={() => documentAPI.openFile(doc.id, 1, doc.original_name || doc.filename || '').catch(err => alert(err?.message || 'Unable to open PDF document.'))}
+                          className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition-colors cursor-pointer"
+                          title="Open Original Source PDF in New Tab"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </button>
+
+                        {/* Download Report (authenticated blob fetch) */}
+                        <button
+                          type="button"
+                          disabled={downloadingDocId === doc.id}
+                          onClick={async () => {
+                            setDownloadingDocId(doc.id);
+                            try {
+                              const res = await reportsAPI.downloadPdf(doc.institution_name || '', doc.id, 'ALL');
+                              triggerBlobDownload(
+                                res.data,
+                                `CampusInsight_Doc${doc.id}_Report.pdf`,
+                                'application/pdf'
+                              );
+                            } catch (err) {
+                              console.error('Report download failed:', err);
+                              alert(await extractBlobErrorMessage(err, 'Failed to download PDF report.'));
+                            } finally {
+                              setDownloadingDocId(null);
+                            }
+                          }}
+                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer disabled:opacity-50"
                           title="Download Document PDF Report"
                         >
-                          <Download className="w-4 h-4" />
-                        </a>
+                          {downloadingDocId === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
+                        </button>
 
                         {/* HOD Review Actions */}
                         {canHodValidate && doc.validation_status === 'Pending HOD Validation' && (
@@ -496,9 +532,8 @@ const DocumentsPage = ({ isDemoMode }) => {
               <button
                 onClick={handleExecuteAction}
                 disabled={actionLoading}
-                className={`px-5 py-2 rounded-xl text-white font-bold text-xs shadow-md transition-all cursor-pointer ${
-                  actionType === 'reject_hod' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-purple-600 hover:bg-purple-700'
-                }`}
+                className={`px-5 py-2 rounded-xl text-white font-bold text-xs shadow-md transition-all cursor-pointer ${actionType === 'reject_hod' ? 'bg-rose-600 hover:bg-rose-700' : 'bg-purple-600 hover:bg-purple-700'
+                  }`}
               >
                 {actionLoading ? 'Processing...' : 'Submit Governance Action'}
               </button>

@@ -1,0 +1,210 @@
+{
+  "pymupdf_benchmarks": [
+    {
+      "label": "10p_synthetic",
+      "pages": 10,
+      "total_chars": 1796,
+      "low_text_pages(<100c)": 2,
+      "extract_ms": 119.94,
+      "ms_per_page": 11.994,
+      "rss_mb_after": 69.95,
+      "rss_delta_mb": 1.93
+    },
+    {
+      "label": "50p_synthetic",
+      "pages": 50,
+      "total_chars": 6666,
+      "low_text_pages(<100c)": 0,
+      "extract_ms": 77.04,
+      "ms_per_page": 1.541,
+      "rss_mb_after": 70.02,
+      "rss_delta_mb": 0.07
+    },
+    {
+      "label": "88p_SIRT_SSR",
+      "pages": 88,
+      "total_chars": 179032,
+      "low_text_pages(<100c)": 0,
+      "extract_ms": 540.73,
+      "ms_per_page": 6.145,
+      "rss_mb_after": 70.62,
+      "rss_delta_mb": 0.6
+    },
+    {
+      "label": "105p_VJEC_SSR",
+      "pages": 105,
+      "total_chars": 179045,
+      "low_text_pages(<100c)": 0,
+      "extract_ms": 402.49,
+      "ms_per_page": 3.833,
+      "rss_mb_after": 70.68,
+      "rss_delta_mb": 0.06
+    },
+    {
+      "label": "300p_synthetic",
+      "pages": 300,
+      "total_chars": 40617,
+      "low_text_pages(<100c)": 0,
+      "extract_ms": 247.22,
+      "ms_per_page": 0.824,
+      "rss_mb_after": 71.21,
+      "rss_delta_mb": 0.53
+    },
+    {
+      "label": "600p_synthetic",
+      "pages": 600,
+      "total_chars": 81417,
+      "low_text_pages(<100c)": 0,
+      "extract_ms": 273.68,
+      "ms_per_page": 0.456,
+      "rss_mb_after": 70.44,
+      "rss_delta_mb": -0.77
+    }
+  ],
+  "faiss_benchmarks": [
+    {
+      "chunks": 100,
+      "dim": 768,
+      "index_build_ms": 1.405,
+      "search_top5_avg_ms": 0.0365,
+      "search_top5_p95_ms": 0.0772,
+      "top1_score": 0.1011
+    },
+    {
+      "chunks": 500,
+      "dim": 768,
+      "index_build_ms": 1.297,
+      "search_top5_avg_ms": 0.1048,
+      "search_top5_p95_ms": 0.1303,
+      "top1_score": 0.1416
+    },
+    {
+      "chunks": 1200,
+      "dim": 768,
+      "index_build_ms": 2.657,
+      "search_top5_avg_ms": 0.1907,
+      "search_top5_p95_ms": 0.2053,
+      "top1_score": 0.112
+    },
+    {
+      "chunks": 5000,
+      "dim": 768,
+      "index_build_ms": 15.469,
+      "search_top5_avg_ms": 2.4485,
+      "search_top5_p95_ms": 3.3624,
+      "top1_score": 0.1401
+    }
+  ],
+  "ocr_probe": {
+    "rendered_png_bytes": 35271,
+    "pytesseract": {
+      "ok": false,
+      "error": "TesseractNotFoundError: tesseract is not installed or it's not in your PATH. See README file for more information."
+    }
+  },
+  "doc_claims_extract": {
+    "viva_chars": 19356,
+    "viva_preview": "--- PAGE 1 ---\nCAMPUSINSIGHT AI\nMaster Project Analysis, Technical Architecture & Viva Voce Guide\nAn Agentic AI Platform for Institutional Quality Analytics and Accreditation Decision Support\nCandidate: B.Tech CSE Final Year | Focus: NAAC Criterion 1 (Curricular Aspects) | System Status: Active\n1. Project Overview & Problem Statement\nCampusInsight AI is an autonomous, multi-agent accreditation analytics platform built specifically for Indian Higher Education\nInstitutions (HEIs) facing National Assessment and Accreditation Council (NAAC) inspections. The platform evaluates institutional Self-\nStudy Reports (SSRs) and supporting curricular archives for Criterion 1 (Curricular Aspects, 100 marks), extracting verbatim evidence\nwith strict 1-indexed page citations and calculating deterministic readiness scores.\n\u2022\nThe Accreditation Burden: Institutions spend 6 to 12 months compiling hundreds of pages of documentation across 11\ndistinct metrics. Manual preparation is prone to human error, missed statutory deadlines, and inconsistent records.\n\u2022\nThe DVV Scrutiny Risk: During the NAAC Data Validation and Verification (DVV) phase, external auditors challenge claims\nthat lack primary artifacts. Common penalties stem from missing Board of Studies (BoS) minutes, unverified syllabus revision\ndelta percentages, and missing public Action Taken Reports (ATRs).\n\u2022\nThe LLM Hallucination Trap: Commercial generative AI tools (ChatGPT, Claude, raw Gemini) hallucinate citations, invent page\nnumbers, or inflate compliance ratings. In statutory audits, a single fabricated page citation can lead to formal institutional\ndisqualification.\n\u2022\nThe CampusInsight AI Solution: Our architecture strips generative LLMs of final scoring authority. Instead, a 5-Agent\nCollaborative Pipeline and a Python-driven Evidence Integrity Firewall (HardVerifiedGate) enforce 9 deterministic validation\nrules, calculating mathematical CrGPA and Shapley (SHAP) feature attributions.\n2. System Architecture & Technology Sta",
+    "project_report_hits": {
+      "91\\.4%": [
+        "L1460: \u2022 NAAC Rubric Alignment Precision: CampusInsight AI achieves 91.4% precision in map-",
+        "L1478: \u2022 Full CampusInsight AI Framework: Delivers peak performance with 91.4% precision,"
+      ],
+      "94\\.6%": [
+        "L1463: \u2022 Evidence Gap Detection Recall: The system attains a recall rate of 94.6% in detecting miss-",
+        "L1479: 94.6% gap recall, 0 ungrounded claims in the tested set, and 7.8 minutes total execution time.",
+        "L1502: confirms that removing the LangGraph validation agent reduces evidence gap recall from 94.6%"
+      ],
+      "98\\.5%": [
+        "L1470: a 98.5% first-pass compliance verification rate, compared to 69.0% for baseline models and",
+        "L1504: utes to 38.6 minutes (over 400% overhead). Furthermore, audit simulation demonstrated a 98.5%"
+      ],
+      "7\\.8": [
+        "L403: 7.8",
+        "L1406: Figure 7.8 illustrates the intake pipeline dynamically inspecting document layouts, streaming",
+        "L1411: Figure 7.8: Document Intake and Selective OCR Pipeline Execution (Sample Benchmark Data)",
+        "L1439: \u2022 Ingestion Throughput: Processing a 100-page digital PDF takes 7.8 seconds via PyMuPDF"
+      ],
+      "45\\.2": [
+        "L1457: business days, and single-prompt LLM architectures require 45.2 minutes due to repetitive"
+      ],
+      "48": [
+        "L1293: All 48 unit tests executed via Pytest completed with a 100% pass rate across all functional sub-",
+        "L1536: --- PAGE 48 ---"
+      ],
+      "0\\.65": [
+        "L1155: rubric embeddings qk. Retrieve top-K chunks with cosine similarity > 0.65."
+      ],
+      "768": [
+        "L1073: accelerated indexing and nearest-neighbor search across 768-dimensional evidence embed-",
+        "L1275: 5. TC-05 (FAISS Dense Vector Retrieval): Query Criterion 1.1 with 768-dim embedding. Ex-"
+      ],
+      "1,000": [],
+      "150": [
+        "L1148: 3. Partition T into overlapping chunks {c1,c2,...,cm} (size = 1000 tokens, overlap = 150 tokens).",
+        "L1276: pected Result: Retrieves top-5 relevant syllabus chunks in < 150 milliseconds. Status: Pass.",
+        "L1585: Association for Computational Linguistics (EACL 2024), pages 1508\u20131518, 2024."
+      ],
+      "1,200": [
+        "L1321: over 1,200 pages. The automated 12/12 AI Quality Gate achieved 0 ungrounded claims in the"
+      ],
+      "12/": [
+        "L1010: ness indices, inspects the 12/12 quality gate status, reviews multi-role verification queues, and",
+        "L1132: console monitors pipeline health and 12/12 quality gates.",
+        "L1230: tions against ingested evidentiary text chunks. If unverified claims exist or the 12/12 quality",
+        "L1251: dit scenarios involving 600-page dossiers, testing the automated 12/12 quality gate."
+      ],
+      "SHAP": [
+        "L112: To ensure complete transparency, Explainable AI (SHAP) and Gemini 2.5 Flash deliver auditable,",
+        "L323: Explainable AI (SHAP) Diverging Feature Attribution Graph . . . . . .",
+        "L406: SHAP Explainable AI Diverging Feature Attribution Graph",
+        "L409: 7.10 Accreditation Recommendation and Explainable AI (SHAP) Score Derivation"
+      ],
+      "0\\.35": [
+        "L1119: Readiness Score = (0.35\u00d7C)+(0.25\u00d7M)+(0.20\u00d7G)+(0.10\u00d7Q)+(0.10\u00d7K)",
+        "L1169: f(x) = 0.35C +0.25M +0.20G+0.10Q+0.10K"
+      ],
+      "32\\s*subsets?": [],
+      "300\\s*DPI": [
+        "L1145: \u2022 If Cp < \u03b8density (threshold = 50 characters): Render page image Ip at 300 DPI, apply adap-",
+        "L1298: scanned page and 99.1% optical character recognition accuracy on 300 DPI scans."
+      ],
+      "Tesseract": [
+        "L542: (up to 600 pages) with automatic scanned page recovery via Tesseract.",
+        "L640: Overview & Methodology: AIvaluate proposes an intelligent pipeline combining Tesseract OCR,",
+        "L892: to Tesseract OCR for text recovery.",
+        "L945: \u2022 Document Intake: PyMuPDF digital parsing and Tesseract OCR 5.3 selective scanning."
+      ],
+      "PyMuPDF": [
+        "L891: stantly via PyMuPDF, while scanned, image-only, or degraded pages are dynamically routed",
+        "L945: \u2022 Document Intake: PyMuPDF digital parsing and Tesseract OCR 5.3 selective scanning.",
+        "L987: 4. Document Processing & Data Layer: Incorporates PyMuPDF and selective Tesseract OCR",
+        "L1078: 7. PyMuPDF & Tesseract OCR: Dual-engine document ingestion pipeline combining millisec-"
+      ],
+      "LangGraph": [
+        "L262: LangGraph Multi-Agent Orchestration Definition",
+        "L539: \u2022 To develop an autonomous multi-agent AI architecture using LangChain, LangGraph, and",
+        "L565: \u2022 Multi-Agent AI Pipeline: Autonomous five-agent workflow coordinated via LangGraph and",
+        "L839: LangGraph. These agents collaborate to map departmental evidence against NAAC Criterion 1"
+      ],
+      "FAISS": [
+        "L111: NAAC benchmarks using Retrieval-Augmented Generation (RAG) with FAISS and PostgreSQL.",
+        "L445: FAISS",
+        "L543: \u2022 To engineer a high-precision RAG system utilizing FAISS dense vector indexing for sub-",
+        "L641: FAISS dense vector indexing, and GPT-4o-mini inside a multi-agent supervisory loop to evaluate"
+      ],
+      "FastAPI": [
+        "L113: evidence-backed recommendations for identified deficiencies. Developed with FastAPI and an",
+        "L547: \u2022 To construct an intuitive, responsive web application utilizing React.js, TypeScript, and FastAPI,",
+        "L673: tion, served via FastAPI.",
+        "L855: gies. The backend is built on Python and FastAPI for high asynchronous throughput, while multi-"
+      ],
+      "PostgreSQL": [
+        "L111: NAAC benchmarks using Retrieval-Augmented Generation (RAG) with FAISS and PostgreSQL.",
+        "L869: (Python, FastAPI, React, PostgreSQL, FAISS, LangGraph), recurring licensing costs are avoided.",
+        "L946: \u2022 Database & Deployment: PostgreSQL 15 relational storage and Docker 24.0 containers.",
+        "L988: for text extraction, coupled with PostgreSQL for relational operational data and FAISS for"
+      ]
+    }
+  }
+}

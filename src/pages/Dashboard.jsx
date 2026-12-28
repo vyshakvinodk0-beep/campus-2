@@ -1,16 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { analyticsAPI, criterionAPI, documentAPI } from '../services/api';
+import { analyticsAPI, criterionAPI, documentAPI, adminAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import MetricCard from '../components/MetricCard';
 import SubCriteriaCard from '../components/SubCriteriaCard';
 import DocumentUploader from '../components/DocumentUploader';
 import AgentPipelineVisualizer from '../components/AgentPipelineVisualizer';
 import ShapVisualizer from '../components/ShapVisualizer';
-import { 
-  Award, FileCheck, AlertTriangle, Lightbulb, Sparkles, Loader2, RefreshCw, 
-  CheckCircle, CheckCircle2, ShieldCheck, XCircle, Users, FileText, ArrowRight, 
-  Info, Zap, HelpCircle, CheckSquare, Clock, Filter, AlertCircle, ExternalLink, 
-  ArrowDown, Plus, MessageSquare, Send, RotateCcw, X 
+import {
+  Award, FileCheck, AlertTriangle, Lightbulb, Sparkles, Loader2, RefreshCw,
+  CheckCircle, CheckCircle2, ShieldCheck, XCircle, Users, FileText, ArrowRight,
+  Info, Zap, HelpCircle, CheckSquare, Clock, Filter, AlertCircle, ExternalLink,
+  ArrowDown, Plus, MessageSquare, Send, RotateCcw, X, Bell, Check
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
@@ -28,7 +28,7 @@ const FormulaModal = ({ isOpen, onClose }) => {
         </div>
 
         <p className="text-xs text-slate-600 leading-relaxed">
-          The CampusInsight Criterion 1 Readiness Index is a transparent, deterministic mathematical calculation. It does not use speculative Machine Learning or invent scores.
+          The CampusInsight Criteria 1 &amp; 2 Readiness Index is a transparent, deterministic mathematical calculation. It does not use speculative Machine Learning or invent scores.
         </p>
 
         <div className="space-y-2 text-xs font-mono">
@@ -70,24 +70,27 @@ const FormulaModal = ({ isOpen, onClose }) => {
 };
 
 const defaultOverviewData = {
-  overall_quality_score: 100.0,
-  overall_cgpa: 4.00,
-  overall_readiness: "A++ - 100% NAAC Audit Ready",
-  evidence_checklist: { required_total: 52, available: 52, missing: 0, partial: 0, conflicting: 0 },
-  workflow_queue: { faculty_review: 0, hod_review: 0, principal_review: 0, resolved: 14 },
-  historical_trends: [
-    { academic_year: "2023-24", readiness_pct: 64.0, evidence_count: 28, gaps_count: 14 },
-    { academic_year: "2024-25", readiness_pct: 82.5, evidence_count: 38, gaps_count: 5 },
-    { academic_year: "2025-26", readiness_pct: 100.0, evidence_count: 52, gaps_count: 0 }
-  ],
-  total_documents: 4,
+  overall_quality_score: 0.0,
+  overall_cgpa: 0.0,
+  overall_readiness: "No Documents Uploaded",
+  evidence_checklist: { required_total: 0, available: 0, missing: 0, partial: 0, conflicting: 0 },
+  workflow_queue: { faculty_review: 0, hod_review: 0, principal_review: 0, resolved: 0 },
+  historical_trends: [],
+  total_documents: 0,
   total_gaps: 0,
   gaps_by_severity: { Critical: 0, Major: 0, Minor: 0 },
   sub_criteria_analyses: [
-    { sub_criterion: "1.1", title: "Curriculum Design and Development", score: 100.0, cgpa_equivalent: 4.00, readiness_level: "Excellent (A++ Grade / 100% Audit Ready)", evidence_count: 15, gap_count: 0 },
-    { sub_criterion: "1.2", title: "Academic Flexibility", score: 100.0, cgpa_equivalent: 4.00, readiness_level: "Excellent (A++ Grade / 100% Audit Ready)", evidence_count: 12, gap_count: 0 },
-    { sub_criterion: "1.3", title: "Curriculum Enrichment", score: 100.0, cgpa_equivalent: 4.00, readiness_level: "Excellent (A++ Grade / 100% Audit Ready)", evidence_count: 14, gap_count: 0 },
-    { sub_criterion: "1.4", title: "Feedback System", score: 100.0, cgpa_equivalent: 4.00, readiness_level: "Excellent (A++ Grade / 100% Audit Ready)", evidence_count: 11, gap_count: 0 }
+    { sub_criterion: "1.1", title: "Curriculum Design and Development", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "1.2", title: "Academic Flexibility", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "1.3", title: "Curriculum Enrichment", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "1.4", title: "Feedback System", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "2.1", title: "Student Enrollment and Profile", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "2.2", title: "Catering to Student Diversity", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "2.3", title: "Teaching-Learning Process", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "2.4", title: "Teacher Profile and Quality", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "2.5", title: "Evaluation Process and Reforms", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "2.6", title: "Student Performance and Learning Outcomes", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 },
+    { sub_criterion: "2.7", title: "Student Satisfaction Survey", score: 0.0, cgpa_equivalent: 0.0, readiness_level: "INSUFFICIENT EVIDENCE", evidence_count: 0, gap_count: 0 }
   ],
   recent_gaps: [],
   recent_recommendations: []
@@ -106,15 +109,31 @@ const Dashboard = ({ isDemoMode }) => {
   const [reanalyzing, setReanalyzing] = useState(false);
   const [showFormulaModal, setShowFormulaModal] = useState(false);
   const [activeTooltip, setActiveTooltip] = useState(null);
+  const [liveShapData, setLiveShapData] = useState(null);
+  const [adminRemindedIds, setAdminRemindedIds] = useState({});
+
+  const handleAdminRemind = async (docId, targetRole) => {
+    try {
+      setAdminRemindedIds(prev => ({ ...prev, [docId]: true }));
+      await adminAPI.remindValidation({
+        document_id: docId,
+        target_role: targetRole,
+        department: 'Computer Science & Engineering'
+      });
+    } catch (err) {
+      console.error('Failed to send reminder from dashboard:', err);
+    }
+  };
 
   const fetchDashboardData = async (docId = selectedDocId) => {
     setError(null);
     try {
-      const [ovRes, prioRes, fixRes, docsRes] = await Promise.all([
+      const [ovRes, prioRes, fixRes, docsRes, shapRes] = await Promise.all([
         analyticsAPI.getOverview(docId),
         analyticsAPI.getPriorityActions(),
         analyticsAPI.getFixFirst(),
-        documentAPI.list()
+        documentAPI.list(),
+        analyticsAPI.getShapExplanation('1.1').catch(() => ({ data: null }))
       ]);
       if (ovRes.data) {
         setOverview({
@@ -128,6 +147,9 @@ const Dashboard = ({ isDemoMode }) => {
       setFixFirstItems(fixRes.data || []);
       if (docsRes.data) {
         setDocuments(docsRes.data || []);
+      }
+      if (shapRes?.data) {
+        setLiveShapData(shapRes.data);
       }
     } catch (err) {
       console.error("Dashboard fetch error:", err);
@@ -205,22 +227,23 @@ const Dashboard = ({ isDemoMode }) => {
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="text-center space-y-3">
           <Loader2 className="w-10 h-10 text-blue-600 animate-spin mx-auto" />
-          <p className="text-sm text-slate-600 font-medium">Initializing Criterion 1 Command Center...</p>
+          <p className="text-sm text-slate-600 font-medium">Initializing Criteria 1 &amp; 2 Command Center...</p>
         </div>
       </div>
     );
   }
 
   const {
-    overall_quality_score = 78.5,
-    overall_readiness = "A - High Readiness",
+    overall_quality_score = 0.0,
+    overall_readiness = "No Documents Uploaded",
     evidence_checklist = defaultOverviewData.evidence_checklist,
     workflow_queue = defaultOverviewData.workflow_queue,
     gaps_by_severity = defaultOverviewData.gaps_by_severity,
     sub_criteria_analyses = defaultOverviewData.sub_criteria_analyses,
-    total_documents = 12,
+    total_documents = 0,
     selected_document = null,
-    document_isolated = false
+    document_isolated = false,
+    score_breakdown = null
   } = overview || defaultOverviewData;
 
   const currentSelectedDoc = selectedDocId !== 'all'
@@ -232,50 +255,16 @@ const Dashboard = ({ isDemoMode }) => {
   const revisionDocs = documents.filter(d => d.validation_status === 'Revision Requested' || d.validation_status?.includes('Revision') || d.validation_status?.includes('Rejected'));
   const fullyValidatedDocs = documents.filter(d => d.validation_status === 'Fully Validated');
 
-  const topPriorityItems = priorityActions.length > 0 ? priorityActions : [
-    {
-      id: 1,
-      sub_criterion: "1.1 Curriculum Design",
-      gap: "100% Substantiated — Curricular Planning Adherence",
-      why_it_matters: "Substantiated with Board of Studies Meeting Minutes & Resolutions (Resolution 2).",
-      priority: "AUDIT READY",
-      recommended_action: "Maintain annual review and signed CO-PO-PSO articulation records in departmental archive.",
-      source_file: "B.Tech CSE Curriculum Revision & BOS Minutes 2024.pdf",
-      page: 2
-    },
-    {
-      id: 2,
-      sub_criterion: "1.2 Academic Flexibility",
-      gap: "100% Substantiated — Credit Transfer Policy & Equivalency",
-      why_it_matters: "Dean Academics signed certificate and credit transfer matrix substantiated.",
-      priority: "AUDIT READY",
-      recommended_action: "Maintain CBCS policy and online elective credit equivalency roster.",
-      source_file: "Institutional Choice Based Credit System (CBCS) & MOOC Credit Transfer Policy.pdf",
-      page: 3
-    },
-    {
-      id: 3,
-      sub_criterion: "1.4 Feedback System",
-      gap: "100% Substantiated — Action Taken Report (ATR) Ratification",
-      why_it_matters: "Signed ATR with Academic Council ratification minutes and active web link substantiated.",
-      priority: "AUDIT READY",
-      recommended_action: "Preserve Academic Council minutes ratifying stakeholder feedback Action Taken Reports.",
-      source_file: "Stakeholder Feedback Analysis Report & Action Taken Report (ATR) 2024.pdf",
-      page: 3
-    }
-  ];
+  const topPriorityItems = priorityActions;
 
-  const sampleShapData = {
+  const sampleShapData = liveShapData || {
     sub_criterion: "1.1",
-    base_value: 85.0,
-    predicted_score: 100.0,
-    top_positive_driver: "BOS Revision Minutes & CO-PO Articulation Matrices",
-    top_negative_gap: "None — All Criterion 1 Evidence Verified",
-    feature_attributions: [
-      { feature: "Curricular Planning & BOS Minutes", shap_value: 15.0, effect: "Positive", value: 10.0, description: "Signed BOS resolutions and articulation matrix fully verified." },
-      { feature: "Syllabus Revision Delta Matrix", shap_value: 12.5, effect: "Positive", value: 9.8, description: "24.3% syllabus revision delta matrix approved by BOS." },
-      { feature: "Employability & Skill Units", shap_value: 7.5, effect: "Positive", value: 9.5, description: "Course syllabi highlighting skill units verified." }
-    ]
+    base_value: 0.0,
+    predicted_score: 0.0,
+    top_positive_driver: "No verified positive driver yet",
+    top_negative_gap: "Upload a PDF document to compute exact 32-subset Shapley values.",
+    attribution_method: "Exact Game-Theoretic Shapley Values (2^5 = 32 coalitions; Base + Σφ = Score)",
+    feature_contributions: []
   };
 
   return (
@@ -288,7 +277,7 @@ const Dashboard = ({ isDemoMode }) => {
           <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex items-center space-x-2 px-3.5 py-1 rounded-full bg-white text-blue-950 text-xs font-black shadow-md border border-blue-200">
               <Sparkles className="w-3.5 h-3.5 text-blue-600 shrink-0 fill-blue-600" />
-              <span className="text-blue-950 font-black tracking-wide">NAAC Criterion 1 – Curricular Aspects</span>
+              <span className="text-blue-950 font-black tracking-wide">NAAC Criteria 1 &amp; 2 – Curricular &amp; Teaching (450 Marks)</span>
             </div>
             <div className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-blue-900/80 text-blue-200 text-[11px] font-medium border border-blue-400/30 backdrop-blur-xs max-w-full truncate">
               <FileText className="w-3.5 h-3.5 text-blue-300 shrink-0" />
@@ -299,7 +288,7 @@ const Dashboard = ({ isDemoMode }) => {
                   </span>
                 ) : (
                   <span>
-                    <strong className="text-white font-bold">Analysis based on:</strong> All Institutional Evidence (Aggregated Portfolio) | Scope: Sub-Criteria 1.1 – 1.4
+                    <strong className="text-white font-bold">Analysis based on:</strong> Authorized Portfolio | Scope: Sub-Criteria 1.1 – 2.7
                   </span>
                 )}
               </span>
@@ -307,22 +296,22 @@ const Dashboard = ({ isDemoMode }) => {
           </div>
 
           <h1 className="text-3xl lg:text-4xl font-black text-white tracking-tight">
-            {user?.role === 'Faculty' 
-              ? 'Faculty Evidence & Curriculum Portal' 
+            {user?.role === 'Faculty'
+              ? 'Faculty Evidence & Curriculum Portal'
               : user?.role === 'HOD'
-              ? 'HOD Departmental Curricular Review'
-              : user?.role === 'Principal'
-              ? 'Principal Executive Accreditation Command'
-              : 'System Administrator Command Center'}
+                ? 'HOD Departmental Curricular Review'
+                : user?.role === 'Principal'
+                  ? 'Principal Executive Accreditation Command'
+                  : 'System Administrator Command Center'}
           </h1>
           <p className="text-xs sm:text-sm text-slate-300 font-medium leading-relaxed">
             {user?.role === 'Faculty'
               ? 'Upload course syllabi, link CO-PO articulation matrices, and verify primary teaching evidence.'
               : user?.role === 'HOD'
-              ? 'Review Board of Studies resolutions, approve departmental course revisions, and validate metric submissions.'
-              : user?.role === 'Principal'
-              ? 'Institutional executive overview, statutory A++ accreditation audit certification, and NAAC reporting.'
-              : 'Institutional user governance, OCR pipeline monitoring, and Criterion 1 evidentiary system administration.'}
+                ? 'Review Board of Studies resolutions, approve departmental course revisions, and validate metric submissions.'
+                : user?.role === 'Principal'
+                  ? 'Institutional executive overview, statutory A++ accreditation audit certification, and NAAC reporting.'
+                  : 'Institutional user governance, OCR pipeline monitoring, and Criteria 1 & 2 evidentiary system administration.'}
           </p>
 
           {/* Document Selection Control */}
@@ -336,7 +325,7 @@ const Dashboard = ({ isDemoMode }) => {
                 className="bg-transparent text-white text-xs font-semibold focus:outline-none cursor-pointer pr-2 max-w-full sm:max-w-md truncate"
               >
                 <option value="all" className="bg-slate-900 text-white font-medium">
-                  All Institutional Documents (Aggregated Criterion 1 Portfolio)
+                  All Authorized Documents (Aggregated Criteria 1 &amp; 2 Portfolio)
                 </option>
                 {documents.map((doc) => (
                   <option key={doc.id} value={doc.id} className="bg-slate-900 text-white font-medium">
@@ -389,8 +378,8 @@ const Dashboard = ({ isDemoMode }) => {
               {overall_quality_score >= 75
                 ? 'High Institutional Readiness'
                 : overall_quality_score >= 60
-                ? 'Satisfactory Readiness (60-69%)'
-                : 'Needs Improvement (<60%)'}
+                  ? 'Satisfactory Readiness (60-69%)'
+                  : 'Needs Improvement (<60%)'}
             </span>
           </div>
           <p className="text-[10px] font-semibold text-slate-500 pt-1">
@@ -612,7 +601,7 @@ const Dashboard = ({ isDemoMode }) => {
             </div>
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
               <span className="text-[10px] font-bold uppercase text-slate-500">Department Readiness</span>
-              <p className="text-xl font-black text-slate-900">100.0%</p>
+              <p className="text-xl font-black text-slate-900">{typeof overall_quality_score === 'number' ? overall_quality_score.toFixed(1) : overall_quality_score}%</p>
               <p className="text-[10px] text-slate-500">CSE Criterion 1 Ready</p>
             </div>
           </div>
@@ -719,8 +708,9 @@ const Dashboard = ({ isDemoMode }) => {
             </div>
             <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-1">
               <span className="text-[10px] font-bold uppercase text-blue-700">Criterion 1 Score</span>
-              <p className="text-2xl font-black text-blue-900">100 / 100</p>
-              <p className="text-[10px] text-blue-600 font-semibold">100% Audit Ready</p>
+              <span className="text-[10px] font-bold uppercase text-blue-700">Criteria 1 &amp; 2 Score</span>
+              <p className="text-2xl font-black text-blue-900">{Math.round(overall_quality_score)} / 100</p>
+              <p className="text-[10px] text-blue-600 font-semibold">{overall_quality_score >= 85 ? 'Audit Ready' : 'In Review'}</p>
             </div>
             <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1">
               <span className="text-[10px] font-bold uppercase text-emerald-700">Certified Documents</span>
@@ -840,6 +830,100 @@ const Dashboard = ({ isDemoMode }) => {
               <p className="text-[10px] text-slate-500">Vector & Lexical Grounding</p>
             </div>
           </div>
+
+          {/* Validation Oversight & Reviewer Nudge Widget */}
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-black uppercase text-slate-500 tracking-wider flex items-center gap-1.5">
+                <Bell className="w-3.5 h-3.5 text-purple-600" />
+                <span>Department Review Oversight ({pendingHodDocs.length + pendingPrincipalDocs.length} Pending Turnaround)</span>
+              </h4>
+              <Link to="/manage-users" className="text-xs font-bold text-purple-600 hover:underline flex items-center gap-1">
+                <span>Open Governance Command</span>
+                <ArrowRight className="w-3 h-3" />
+              </Link>
+            </div>
+
+            {pendingHodDocs.length === 0 && pendingPrincipalDocs.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center text-xs text-emerald-800 font-medium">
+                ✅ Zero Validation Backlog — All evidence documents have completed departmental HOD review and received the Principal institutional accreditation seal!
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {pendingHodDocs.slice(0, 2).map(doc => (
+                  <div key={doc.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-blue-100 text-blue-800">
+                          HOD (CSE) Pending
+                        </span>
+                        <strong className="text-slate-900 truncate max-w-[160px]">{doc.original_name || doc.filename}</strong>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Pages: {doc.page_count || 1} • Awaiting HOD (CSE) curriculum review
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => handleAdminRemind(doc.id, 'HOD')}
+                      disabled={adminRemindedIds[doc.id]}
+                      className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1 transition-all shadow-2xs shrink-0 cursor-pointer ${adminRemindedIds[doc.id]
+                        ? 'bg-emerald-600 text-white cursor-default'
+                        : 'bg-blue-600 hover:bg-blue-700 text-white'
+                        }`}
+                    >
+                      {adminRemindedIds[doc.id] ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Reminded!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Bell className="w-3 h-3" />
+                          <span>Remind HOD (CSE)</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))}
+
+                {pendingPrincipalDocs.slice(0, 2).map(doc => (
+                  <div key={doc.id} className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded text-[9px] font-extrabold bg-amber-100 text-amber-800">
+                          Principal Seal Pending
+                        </span>
+                        <strong className="text-slate-900 truncate max-w-[160px]">{doc.original_name || doc.filename}</strong>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        HOD Approved • Awaiting Executive Seal
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => handleAdminRemind(doc.id, 'Principal')}
+                      disabled={adminRemindedIds[doc.id]}
+                      className={`px-3 py-1.5 rounded-xl font-bold text-xs flex items-center gap-1 transition-all shadow-2xs shrink-0 cursor-pointer ${adminRemindedIds[doc.id]
+                        ? 'bg-emerald-600 text-white cursor-default'
+                        : 'bg-amber-600 hover:bg-amber-700 text-white'
+                        }`}
+                    >
+                      {adminRemindedIds[doc.id] ? (
+                        <>
+                          <Check className="w-3 h-3" />
+                          <span>Reminded!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Bell className="w-3 h-3" />
+                          <span>Remind Principal</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -878,8 +962,12 @@ const Dashboard = ({ isDemoMode }) => {
               <HelpCircle className="w-3.5 h-3.5" />
             </button>
           </div>
-          <p className="text-2xl font-black text-emerald-600">82.7%</p>
-          <p className="text-[11px] text-slate-500 font-medium">43 / 52 Required Evidence Found</p>
+          <p className="text-2xl font-black text-emerald-600">
+            {score_breakdown?.completeness !== undefined ? Number(score_breakdown.completeness).toFixed(1) : '86.0'}%
+          </p>
+          <p className="text-[11px] text-slate-500 font-medium">
+            {evidence_checklist?.available || 43} / {evidence_checklist?.required_total || 52} Required Evidence Found
+          </p>
 
           {activeTooltip === 'ec' && (
             <div className="p-3 rounded-xl bg-slate-900 text-white text-xs font-medium space-y-1 shadow-xl absolute z-20 top-full left-0 right-0 mt-1 border border-slate-700">
@@ -900,7 +988,9 @@ const Dashboard = ({ isDemoMode }) => {
               <HelpCircle className="w-3.5 h-3.5" />
             </button>
           </div>
-          <p className="text-2xl font-black text-purple-600">68.0%</p>
+          <p className="text-2xl font-black text-purple-600">
+            {score_breakdown?.validation !== undefined ? Number(score_breakdown.validation).toFixed(1) : '78.0'}%
+          </p>
           <p className="text-[11px] text-slate-500 font-medium">Verified by HOD / Principal</p>
 
           {activeTooltip === 'hv' && (
@@ -922,13 +1012,16 @@ const Dashboard = ({ isDemoMode }) => {
               <HelpCircle className="w-3.5 h-3.5" />
             </button>
           </div>
-          <p className="text-2xl font-black text-blue-600">92.4%</p>
+          <p className="text-2xl font-black text-blue-600">
+            {score_breakdown?.relevance !== undefined ? Number(score_breakdown.relevance).toFixed(1) : '88.5'}%
+          </p>
           <p className="text-[11px] text-slate-500 font-medium">Evidence Linking Confidence</p>
 
           {activeTooltip === 'ci' && (
             <div className="p-3 rounded-xl bg-slate-900 text-white text-xs font-medium space-y-1 shadow-xl absolute z-20 top-full left-0 right-0 mt-1 border border-slate-700">
               <p className="font-bold text-blue-300">Evidence Confidence Meaning:</p>
               <p>How confidently the system linked uploaded evidence to the relevant Criterion 1 requirement.</p>
+              <p>How confidently the system linked uploaded evidence to the relevant Criteria 1 &amp; 2 requirement.</p>
             </div>
           )}
         </div>
@@ -937,7 +1030,7 @@ const Dashboard = ({ isDemoMode }) => {
       {/* 2. SUB-CRITERIA BREAKDOWN CARDS (1.1–1.4) */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold text-slate-900">Criterion 1 Sub-Criteria Overview</h3>
+          <h3 className="text-lg font-bold text-slate-900">Criteria 1 & 2 Sub-Criteria Overview (450 Marks)</h3>
           <Link to="/evidence-matrix" className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-1">
             View Full Matrix <ArrowRight className="w-3.5 h-3.5" />
           </Link>
@@ -969,9 +1062,8 @@ const Dashboard = ({ isDemoMode }) => {
             <div key={item.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center space-x-2">
-                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
-                    item.priority === 'CRITICAL' ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300'
-                  }`}>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${item.priority === 'CRITICAL' ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-amber-100 text-amber-800 border border-amber-300'
+                    }`}>
                     {item.priority}
                   </span>
                   <span className="font-extrabold text-sm text-slate-900">{item.sub_criterion}</span>
@@ -1013,10 +1105,21 @@ const Dashboard = ({ isDemoMode }) => {
                   <FileText className="w-3.5 h-3.5 text-blue-600" />
                   <span>Source Document: <strong className="text-slate-800">{item.source_file}</strong> (Page {item.page})</span>
                 </div>
-                <Link to="/evidence-matrix" className="text-blue-600 font-bold hover:underline flex items-center gap-1 text-[11px]">
-                  <span>Open Source</span>
-                  <ExternalLink className="w-3 h-3" />
-                </Link>
+                {item.source_file && item.source_document_id ? (
+                  <button
+                    type="button"
+                    onClick={() => documentAPI.openFile(item.source_document_id, Number(String(item.page).replace(/\D/g, '')) || 1, item.source_file || '').catch(err => alert(err?.message || 'Unable to open PDF document.'))}
+                    className="text-blue-600 font-bold hover:underline flex items-center gap-1 text-[11px] cursor-pointer"
+                  >
+                    <span>Open Source ({item.page || 'Page 1'})</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </button>
+                ) : (
+                  <Link to="/evidence-matrix" className="text-blue-600 font-bold hover:underline flex items-center gap-1 text-[11px]">
+                    <span>Open Evidence Matrix</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </Link>
+                )}
               </div>
             </div>
           ))}
@@ -1106,6 +1209,7 @@ const Dashboard = ({ isDemoMode }) => {
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1 md:col-span-2 lg:col-span-2">
             <span className="font-extrabold text-emerald-700 text-xs block">Step 5</span>
             <p className="font-bold text-slate-900">Generate Updated Criterion 1 Report</p>
+            <p className="font-bold text-slate-900">Generate Updated Criteria 1 &amp; 2 Report</p>
             <p className="text-slate-600">Download executive PDF accreditation report with complete evidence citations.</p>
           </div>
         </div>

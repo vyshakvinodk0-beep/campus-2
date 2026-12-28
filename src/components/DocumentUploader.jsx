@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { documentAPI, reportAPI } from '../services/api';
+import { triggerBlobDownload, extractBlobErrorMessage } from '../utils/download';
 import { UploadCloud, FileText, CheckCircle2, AlertCircle, Loader2, Sparkles, Download, Layers, Cpu, XCircle, ShieldAlert, BookOpen } from 'lucide-react';
 
 const DocumentUploader = ({ onUploadSuccess }) => {
@@ -208,27 +209,15 @@ const DocumentUploader = ({ onUploadSuccess }) => {
     if (!uploadedDoc || !uploadedDoc.id) return;
     setDownloadingReport(true);
     try {
-      const response = await reportAPI.downloadPdf("CampusInsight AI", uploadedDoc.id);
-      const url = window.URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `CampusInsight_Report_Doc_${uploadedDoc.id}_${(uploadedDoc.original_name || 'document').replace(/\s+/g, '_')}.pdf`);
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      const response = await reportAPI.downloadPdf(uploadedDoc.institution_name || '', uploadedDoc.id, 'ALL');
+      triggerBlobDownload(
+        response.data,
+        `CampusInsight_Report_Doc_${uploadedDoc.id}_${(uploadedDoc.original_name || 'document').replace(/\s+/g, '_')}.pdf`,
+        'application/pdf'
+      );
     } catch (err) {
       console.error("Failed to download PDF report for uploaded document:", err);
-      let errMsg = "Unable to generate PDF report for uploaded document.";
-      if (err.response && err.response.data instanceof Blob) {
-        try {
-          const text = await err.response.data.text();
-          const json = JSON.parse(text);
-          if (json.detail) errMsg = json.detail;
-        } catch (e) {}
-      } else if (err.response?.data?.detail) {
-        errMsg = err.response.data.detail;
-      }
-      setError(errMsg);
+      setError(await extractBlobErrorMessage(err, 'Unable to generate PDF report for uploaded document.'));
     } finally {
       setDownloadingReport(false);
     }
@@ -243,7 +232,7 @@ const DocumentUploader = ({ onUploadSuccess }) => {
             <h3 className="text-lg font-bold text-slate-900">Upload Institutional Evidence Document (0–600 Pages)</h3>
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Supported formats: PDF (up to 600 pages), DOCX, Scanned PDFs, Hybrid Text/Image PDFs, PNG/JPG images.
+            Supported format: PDF (digital, scanned, or hybrid, up to 50 MB). Non-PDF, empty, corrupted, or encrypted files are rejected safely.
           </p>
         </div>
 
@@ -255,7 +244,7 @@ const DocumentUploader = ({ onUploadSuccess }) => {
           <span>→</span>
           <span className={activeDocStatus?.processing_stage === 'FAISS Indexing' ? 'text-purple-600 font-extrabold' : 'text-slate-600'}>3. FAISS Index</span>
           <span>→</span>
-          <span className={activeDocStatus?.processing_stage === 'AI Analysis' ? 'text-amber-600 font-extrabold' : 'text-slate-600'}>4. 6-Agent AI</span>
+          <span className={activeDocStatus?.processing_stage === 'AI Analysis' ? 'text-amber-600 font-extrabold' : 'text-slate-600'}>4. 5-Agent AI</span>
           <span>→</span>
           <span className={activeDocStatus?.processing_stage === 'Completed' ? 'text-emerald-600 font-extrabold' : 'text-slate-600'}>5. Ready</span>
         </div>
@@ -287,23 +276,34 @@ const DocumentUploader = ({ onUploadSuccess }) => {
               onChange={(e) => setSubCriterion(e.target.value)}
               className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-slate-800 text-sm focus:outline-none focus:border-blue-500 focus:bg-white font-medium"
             >
-              <option value="All">All — Complete Criterion 1 (Sub-criteria 1.1, 1.2, 1.3, 1.4)</option>
-              <option value="1.1">1.1 Curriculum Design and Development (PO, PSO, CO, Syllabus Revision)</option>
-              <option value="1.2">1.2 Academic Flexibility (Open Electives, CBCS, MOOCs, Credit Transfer)</option>
-              <option value="1.3">1.3 Curriculum Enrichment (Value-Added Courses, Ethics, Seminars)</option>
-              <option value="1.4">1.4 Feedback System (Student, Faculty, Alumni, Employer, ATR)</option>
+              <option value="All">All Criteria (Criteria 1 & 2 Audited Scope — 450 Marks)</option>
+              <optgroup label="Criterion 1: Curricular Aspects (100 Marks)">
+                <option value="1.1">1.1 Curriculum Design and Development (PO, PSO, CO, Syllabus Revision)</option>
+                <option value="1.2">1.2 Academic Flexibility (Open Electives, CBCS, MOOCs, Credit Transfer)</option>
+                <option value="1.3">1.3 Curriculum Enrichment (Value-Added Courses, Ethics, Seminars)</option>
+                <option value="1.4">1.4 Feedback System (Student, Faculty, Alumni, Employer, ATR)</option>
+              </optgroup>
+              <optgroup label="Criterion 2: Teaching-Learning & Evaluation (350 Marks)">
+                <option value="2.1">2.1 Student Enrollment & Profile (Enrolment percentage & seats reserved)</option>
+                <option value="2.2">2.2 Catering to Student Diversity (Full-time teachers & student-teacher ratio)</option>
+                <option value="2.3">2.3 Teaching-Learning Process (Student-centric methods, ICT, mentor-mentee)</option>
+                <option value="2.4">2.4 Teacher Profile & Quality (Sanctioned posts, Ph.D./NET, teaching experience)</option>
+                <option value="2.5">2.5 Evaluation Process & Reforms (Internal assessment transparency & grievance)</option>
+                <option value="2.6">2.6 Student Performance & Outcomes (CO/PO attainment & pass percentage)</option>
+                <option value="2.7">2.7 Student Satisfaction Survey (Institutional national student feedback)</option>
+              </optgroup>
             </select>
           </div>
 
           <div>
             <label className="block text-xs font-bold uppercase text-slate-500 mb-1">
-              Document File (PDF / DOCX / Image up to ~600 pages)
+              Document File (PDF only, max 50 MB)
             </label>
             <div className="relative border-2 border-dashed border-slate-300 hover:border-blue-500 rounded-xl p-2.5 bg-slate-50 hover:bg-blue-50/50 text-center transition-all cursor-pointer">
               <input
                 type="file"
                 onChange={handleFileChange}
-                accept=".pdf,.docx,.doc,.png,.jpg,.jpeg,.bmp,.tiff"
+                accept=".pdf,application/pdf"
                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               />
               <div className="flex items-center justify-center space-x-2">

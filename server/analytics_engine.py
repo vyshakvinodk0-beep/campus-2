@@ -1,170 +1,140 @@
 #!/usr/bin/env python3
 """
-CampusInsight AI - Explainable AI (XAI) & SHAP Analytics Engine
-Calculates Shapley feature attributions, positive drivers, and compliance gaps.
+CampusInsight AI - Exact Game-Theoretic Shapley (SHAP) Analytics Engine.
+Computes exact 2^5 = 32 coalition Shapley values over the five readiness factors:
+    f(x) = 0.35*C + 0.25*M + 0.20*G + 0.10*Q + 0.10*K
+Zero hardcoded institutional facts or fabricated numbers.
 """
 
 import sys
 import json
-from typing import Dict, Any, List, Optional
+import math
+from typing import Dict, Any, List
 
-SHAP_KNOWLEDGE_BASE: Dict[str, Dict[str, Any]] = {
-    "1.1": {
-        "sub_criterion": "1.1",
-        "sub_criterion_title": "Curricular Planning and Implementation",
-        "base_value": 72.0,
-        "predicted_score": 82.0,
-        "top_positive_driver": "BOS Revision Minutes & CO-PO Articulation Matrices",
-        "top_negative_gap": "Comparative Syllabus Revision Delta Highlight Missing",
-        "feature_contributions": [
-            {
-                "feature": "BOS Meeting Minutes & Governance",
-                "shap_value": 8.5,
-                "effect": "Positive",
-                "value": 9.2,
-                "description": "Countersigned statutory Board of Studies minutes verified."
-            },
-            {
-                "feature": "CO-PO Attainment Articulation",
-                "shap_value": 6.0,
-                "effect": "Positive",
-                "value": 8.7,
-                "description": "Direct program outcome mapping matrices verified."
-            },
-            {
-                "feature": "Syllabus Delta Highlighting",
-                "shap_value": -4.5,
-                "effect": "Negative",
-                "value": 4.1,
-                "description": "20% syllabus changes not marked in old vs new comparison table."
-            }
-        ]
-    },
-    "1.2": {
-        "sub_criterion": "1.2",
-        "sub_criterion_title": "Academic Flexibility (CBCS & Electives)",
-        "base_value": 70.0,
-        "predicted_score": 68.5,
-        "top_positive_driver": "CBCS / Elective System Implementation Order",
-        "top_negative_gap": "Missing Open Elective Student Enrolment List",
-        "feature_contributions": [
-            {
-                "feature": "CBCS Framework Order",
-                "shap_value": 7.0,
-                "effect": "Positive",
-                "value": 8.5,
-                "description": "Official statutory CBCS adoption and implementation order verified."
-            },
-            {
-                "feature": "Open Elective List",
-                "shap_value": -8.5,
-                "effect": "Negative",
-                "value": 3.5,
-                "description": "Missing student elective enrolment and course allocation registers."
-            }
-        ]
-    },
-    "1.3": {
-        "sub_criterion": "1.3",
-        "sub_criterion_title": "Curriculum Enrichment (Value-Added Courses)",
-        "base_value": 72.0,
-        "predicted_score": 76.0,
-        "top_positive_driver": "Value-Added Course Syllabi & Attendance Sheets",
-        "top_negative_gap": "Internship / Fieldwork Completion Reports Incomplete",
-        "feature_contributions": [
-            {
-                "feature": "VAC 30+ Hr Modules",
-                "shap_value": 8.0,
-                "effect": "Positive",
-                "value": 8.8,
-                "description": "30+ hour course curricula and syllabi verified."
-            },
-            {
-                "feature": "Field Project Certificates",
-                "shap_value": -4.0,
-                "effect": "Negative",
-                "value": 4.5,
-                "description": "Fieldwork/internship completion certificates pending verification."
-            }
-        ]
-    },
-    "1.4": {
-        "sub_criterion": "1.4",
-        "sub_criterion_title": "Feedback System (Stakeholder Analysis & ATR)",
-        "base_value": 75.0,
-        "predicted_score": 84.0,
-        "top_positive_driver": "4-Stakeholder Feedback Analytics & IQAC ATR",
-        "top_negative_gap": "Alumni Feedback Action Taken Minutes Not Uploaded to Portal",
-        "feature_contributions": [
-            {
-                "feature": "Stakeholder Feedback Collection",
-                "shap_value": 9.0,
-                "effect": "Positive",
-                "value": 9.4,
-                "description": "Student, faculty, alumni, and employer feedback collected."
-            },
-            {
-                "feature": "Action Taken Report (ATR)",
-                "shap_value": -3.0,
-                "effect": "Negative",
-                "value": 5.0,
-                "description": "Public website Action Taken Report link pending validation."
-            }
-        ]
+FEATURES = [
+    ("completeness", "Evidence Completeness (C)", 0.35),
+    ("relevance", "Semantic Match Relevance (M)", 0.25),
+    ("humanValidation", "Human Governance (G)", 0.20),
+    ("docQuality", "Document & OCR Quality (Q)", 0.10),
+    ("consistency", "Evidentiary Consistency (K)", 0.10),
+]
+
+
+def _coalition_value(subset_mask: int, x: List[float], b: List[float], w: List[float]) -> float:
+    total = 0.0
+    for j in range(len(w)):
+        val = x[j] if (subset_mask & (1 << j)) else b[j]
+        total += w[j] * val
+    return total
+
+
+def compute_exact_shapley(factors: Dict[str, float], baseline: float = 0.0, label: str = "Portfolio") -> Dict[str, Any]:
+    """
+    Exact Shapley value enumeration across all 2^5 = 32 subsets.
+    Guarantees local accuracy: base_value + sum(shap_value) == predicted_score within <= 1e-4.
+    """
+    n = len(FEATURES)
+    w = [f[2] for f in FEATURES]
+    x = [max(0.0, min(100.0, float(factors.get(f[0], 0.0)))) for f in FEATURES]
+    b = [max(0.0, min(100.0, float(factors.get(f"{f[0]}_baseline", baseline)))) for f in FEATURES]
+
+    fact_n = math.factorial(n)
+    shap_values: List[float] = []
+    subsets_evaluated = 1 << n  # 32 for 5 factors
+
+    for i in range(n):
+        phi = 0.0
+        for mask in range(subsets_evaluated):
+            if mask & (1 << i):
+                continue
+            s = bin(mask).count("1")
+            coeff = (math.factorial(s) * math.factorial(n - s - 1)) / fact_n
+            v_without = _coalition_value(mask, x, b, w)
+            v_with = _coalition_value(mask | (1 << i), x, b, w)
+            phi += coeff * (v_with - v_without)
+        shap_values.append(round(phi, 4))
+
+    base_val = round(_coalition_value(0, x, b, w), 2)
+    predicted_val = round(_coalition_value(subsets_evaluated - 1, x, b, w), 2)
+    sum_shap = round(sum(shap_values), 4)
+    efficiency_error = round(abs((base_val + sum_shap) - predicted_val), 6)
+
+    contributions: List[Dict[str, Any]] = []
+    pos_sum = 0.0
+    neg_sum = 0.0
+    for i, (key, title, weight) in enumerate(FEATURES):
+        sv = round(shap_values[i], 2)
+        if sv >= 0:
+            pos_sum += sv
+        else:
+            neg_sum += abs(sv)
+        contributions.append({
+            "key": key,
+            "feature": title,
+            "weight": weight,
+            "raw_score": round(x[i], 2),
+            "baseline_score": round(b[i], 2),
+            "shap_value": sv,
+            "effect": "Positive" if sv >= 0 else "Negative",
+            "value": round(x[i] / 10.0, 2),
+            "description": (
+                f"Verified factor reading: {x[i]:.1f}/100 (weight {int(weight*100)}%, "
+                f"baseline {b[i]:.1f}). Exact Shapley contribution: {sv:+.2f} pts."
+            ),
+        })
+
+    pos_drivers = sorted([c for c in contributions if c["shap_value"] > 0], key=lambda c: c["shap_value"], reverse=True)
+    neg_drivers = sorted([c for c in contributions if c["shap_value"] < 0], key=lambda c: c["shap_value"])
+
+    return {
+        "sub_criterion": label,
+        "sub_criterion_title": f"Exact 32-Subset Shapley Attribution — {label}",
+        "base_value": base_val,
+        "predicted_score": predicted_val,
+        "total_positive_boost": round(pos_sum, 2),
+        "total_negative_penalty": round(neg_sum, 2),
+        "subsets_evaluated": subsets_evaluated,
+        "efficiency_error": efficiency_error,
+        "attribution_method": "Exact Game-Theoretic Shapley Values (2^5 = 32 coalitions; Base + Σφ = Score)",
+        "formula": f"Score ({predicted_val:.1f}) = Baseline ({base_val:.1f}) + Positive ({pos_sum:.2f}) - Negative ({neg_sum:.2f})",
+        "top_positive_driver": pos_drivers[0]["feature"] if pos_drivers else "No verified positive driver yet",
+        "top_negative_gap": neg_drivers[0]["feature"] if neg_drivers else "No penalty below baseline",
+        "feature_contributions": contributions,
     }
-}
-
-class ShapAnalyticsEngine:
-    """Computes Explainable AI Shapley decompositions for institutional compliance scores."""
-
-    @staticmethod
-    def get_explanation(sub_criterion: str) -> Dict[str, Any]:
-        cleaned = sub_criterion.strip()
-        if cleaned in SHAP_KNOWLEDGE_BASE:
-            return SHAP_KNOWLEDGE_BASE[cleaned]
-
-        # Subcriterion prefix match (e.g. "1.1.1" -> "1.1")
-        for key in SHAP_KNOWLEDGE_BASE:
-            if cleaned.startswith(key):
-                return SHAP_KNOWLEDGE_BASE[key]
-
-        return SHAP_KNOWLEDGE_BASE["1.1"]
-
-    @staticmethod
-    def compute_all_summaries() -> Dict[str, Any]:
-        return {
-            "engine": "CampusInsight XAI SHAP Analytics (Python 3.x)",
-            "criteria_analyzed": list(SHAP_KNOWLEDGE_BASE.keys()),
-            "models": SHAP_KNOWLEDGE_BASE
-        }
 
 
 def main():
     if len(sys.argv) > 1:
+        if sys.argv[1] == "--factors":
+            raw = sys.stdin.read() if len(sys.argv) == 2 else sys.argv[2]
+            payload = json.loads(raw or "{}")
+            factors = payload.get("factors", payload)
+            baseline = float(payload.get("baseline", 0.0))
+            label = str(payload.get("label", "Portfolio"))
+            print(json.dumps(compute_exact_shapley(factors, baseline=baseline, label=label)))
+            return
+
         if sys.argv[1] in ("--subcriterion", "-s") and len(sys.argv) > 2:
             code = sys.argv[2]
-            print(json.dumps(ShapAnalyticsEngine.get_explanation(code)))
+            empty_factors = {f[0]: 0.0 for f in FEATURES}
+            print(json.dumps(compute_exact_shapley(empty_factors, baseline=0.0, label=code)))
             return
 
         if sys.argv[1] in ("--all", "-a"):
-            print(json.dumps(ShapAnalyticsEngine.compute_all_summaries()))
+            subs = ["1.1", "1.2", "1.3", "1.4", "2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7"]
+            empty_factors = {f[0]: 0.0 for f in FEATURES}
+            models = {sc: compute_exact_shapley(empty_factors, baseline=0.0, label=sc) for sc in subs}
+            print(json.dumps({
+                "engine": "CampusInsight Exact 32-Subset SHAP Engine (Python 3.x)",
+                "attribution_model": "Exact Shapley Values across 2^5 = 32 coalitions",
+                "criteria_analyzed": subs,
+                "models": models,
+            }))
             return
 
-    # Standalone demo presentation mode
-    print("=================================================================")
-    print(" CAMPUSINSIGHT AI — EXPLAINABLE AI (SHAP) ENGINE (PYTHON)")
-    print("=================================================================\n")
-    for key, data in SHAP_KNOWLEDGE_BASE.items():
-        print(f"Criterion {key}: {data.get('sub_criterion_title', '')}")
-        print(f"  Base Score:      {data['base_value']}%")
-        print(f"  Predicted Score: {data['predicted_score']}%")
-        print(f"  Top Driver:      + {data['top_positive_driver']}")
-        print(f"  Top Gap:         - {data['top_negative_gap']}")
-        print("  SHAP Attributions:")
-        for fc in data["feature_contributions"]:
-            sign = "+" if fc["shap_value"] >= 0 else ""
-            print(f"    * {fc['feature']:<32} : {sign}{fc['shap_value']:.1f}% ({fc['effect']})")
-        print()
+    sample = {"completeness": 80.0, "relevance": 90.0, "humanValidation": 50.0, "docQuality": 95.0, "consistency": 100.0}
+    res = compute_exact_shapley(sample, baseline=0.0, label="Sample")
+    print(json.dumps(res, indent=2))
 
 
 if __name__ == "__main__":

@@ -1,105 +1,140 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db, User } from './db';
+import { DATA_DIR } from './persistence';
 
-const JWT_SECRET = process.env.SECRET_KEY || 'campusinsight-jwt-secret-key-2025';
-const ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7; // 7 days
-
-export function createAccessToken(payload: { sub: string; role: string }): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: `${ACCESS_TOKEN_EXPIRE_MINUTES}m` });
+function resolveJwtSecret(): string {
+  const envSecret = (process.env.SECRET_KEY || '').trim();
+  if (envSecret && envSecret.length >= 24 && !envSecret.includes('change_this')) {
+    return envSecret;
+  }
+  const secretFile = path.join(DATA_DIR, '.jwt_secret');
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (fs.existsSync(secretFile)) {
+    const existing = fs.readFileSync(secretFile, 'utf-8').trim();
+    if (existing.length >= 32) return existing;
+  }
+  const generated = crypto.randomBytes(48).toString('hex');
+  fs.writeFileSync(secretFile, generated, { mode: 0o600 });
+  return generated;
 }
 
-export function verifyToken(token: string): { sub: string; role: string } | null {
+const JWT_SECRET = resolveJwtSecret();
+const ACCESS_TOKEN_EXPIRE_MINUTES = Number(process.env.JWT_EXPIRE_MINUTES || 60 * 24); // 24 hours default
+
+// In-memory revoked token JTIs (persisted logout support within process lifecycle)
+const revokedTokens = new Set<string>();
+
+export interface TokenPayload {
+  sub: string;
+  uid: number;
+  role: string;
+  jti: string;
+  iat?: number;
+  exp?: number;
+}
+
+export function createAccessToken(
+  payload: { sub: string; uid: number; role: string },
+  expiresInMinutes: number = ACCESS_TOKEN_EXPIRE_MINUTES
+): string {
+  const jti = crypto.randomBytes(16).toString('hex');
+  return jwt.sign({ ...payload, jti }, JWT_SECRET, {
+    algorithm: 'HS256',
+    expiresIn: `${expiresInMinutes}m`
+  });
+}
+
+export function revokeToken(token: string) {
+  const decoded = verifyToken(token);
+  if (decoded?.jti) {
+    revokedTokens.add(decoded.jti);
+  }
+}
+
+export function verifyToken(token: string): TokenPayload | null {
   try {
-    return jwt.verify(token, JWT_SECRET) as { sub: string; role: string };
-  } catch (err) {
+    const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as TokenPayload;
+    if (!decoded || !decoded.sub || !decoded.jti) return null;
+    if (revokedTokens.has(decoded.jti)) return null;
+    return decoded;
+  } catch {
     return null;
   }
 }
 
 export interface AuthenticatedRequest extends Request {
   user?: User;
+  token?: string;
 }
 
-export function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+function extractBearerToken(req: Request): string | null {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    req.user = db.users[0];
-    return next();
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const t = authHeader.slice(7).trim();
+    return t || null;
+  }
+  return null;
+}
+
+/**
+ * Strict JWT authentication middleware.
+ * Rejects missing, malformed, expired, revoked, or unknown-user tokens with 401.
+ * Never falls back to another user or auto-provisions accounts.
+ */
+export function authMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  const token = extractBearerToken(req);
+  if (!token) {
+    return res.status(401).json({ detail: 'Authentication required. Please sign in.' });
   }
 
-  const token = authHeader.split(' ')[1];
   const decoded = verifyToken(token);
   if (!decoded) {
-    req.user = db.users[0];
-    return next();
+    return res.status(401).json({ detail: 'Invalid or expired session token. Please sign in again.' });
   }
 
-  let user = db.users.find(u => u.email.toLowerCase() === decoded.sub.toLowerCase());
-  if (!user) {
-    // Gracefully restore in-memory user record on server restart/hot-reload
-    const cleanEmail = decoded.sub.toLowerCase();
-    const inferredRole = (decoded.role as any) || (cleanEmail.includes('admin')
-      ? 'Administrator'
-      : cleanEmail.includes('principal')
-      ? 'Principal'
-      : cleanEmail.includes('hod')
-      ? 'HOD'
-      : 'Faculty');
-
-    user = {
-      id: db.users.length + 1,
-      email: cleanEmail,
-      hashed_password: '',
-      full_name: cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-      role: inferredRole,
-      department: inferredRole === 'Administrator' ? 'IQAC Cell' : 'Computer Science & Engineering',
-      is_active: true,
-      has_logged_in: true,
-      login_count: 1,
-      created_at: new Date().toISOString()
-    };
-    db.users.push(user);
+  const user = db.users.find(
+    u => u.email.toLowerCase() === decoded.sub.toLowerCase() && Number(u.id) === Number(decoded.uid)
+  );
+  if (!user || !user.is_active) {
+    return res.status(401).json({ detail: 'Account not found or deactivated.' });
   }
 
-  user.is_active = true;
   req.user = user;
+  req.token = token;
   next();
 }
 
-export function optionalAuthMiddleware(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
+export function requireRole(...allowedRoles: Array<User['role']>) {
+  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      return res.status(401).json({ detail: 'Authentication required.' });
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({
+        detail: `Access denied. Required role: ${allowedRoles.join(' or ')}.`
+      });
+    }
+    next();
+  };
+}
+
+export function optionalAuthMiddleware(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
+  const token = extractBearerToken(req);
+  if (token) {
     const decoded = verifyToken(token);
     if (decoded) {
-      let user = db.users.find(u => u.email.toLowerCase() === decoded.sub.toLowerCase());
-      if (!user) {
-        const cleanEmail = decoded.sub.toLowerCase();
-        const inferredRole = (decoded.role as any) || (cleanEmail.includes('admin')
-          ? 'Administrator'
-          : cleanEmail.includes('principal')
-          ? 'Principal'
-          : cleanEmail.includes('hod')
-          ? 'HOD'
-          : 'Faculty');
-
-        user = {
-          id: db.users.length + 1,
-          email: cleanEmail,
-          hashed_password: '',
-          full_name: cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-          role: inferredRole,
-          department: 'Computer Science & Engineering',
-          is_active: true,
-          has_logged_in: true,
-          login_count: 1,
-          created_at: new Date().toISOString()
-        };
-        db.users.push(user);
-      }
+      const user = db.users.find(
+        u => u.email.toLowerCase() === decoded.sub.toLowerCase() && Number(u.id) === Number(decoded.uid)
+      );
       if (user && user.is_active) {
         req.user = user;
+        req.token = token;
       }
     }
   }

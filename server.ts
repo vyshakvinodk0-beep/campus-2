@@ -1,64 +1,394 @@
-import express, { Request, Response } from 'express';
+import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { spawnSync } from 'child_process';
 import multer from 'multer';
 import bcrypt from 'bcryptjs';
 import { createServer as createViteServer } from 'vite';
-import { db, User, DocumentRecord, EvidenceItem, GapItem, RecommendationItem, AuditLog, InboxMessage, calculateDeterministicScore } from './server/db';
-import { authMiddleware, optionalAuthMiddleware, createAccessToken, AuthenticatedRequest, verifyToken } from './server/auth';
-import { generateCsvReport, generatePdfReport } from './server/reports';
-import { askGemini } from './server/gemini';
-import { parsePdfDocument } from './server/pdfEngine';
-import { executeMultiAgentPipeline, MultiAgentPipelineResult, CRITERION_1_KNOWLEDGE_BASE } from './server/agenticPipeline';
+import {
+  db,
+  User,
+  DocumentRecord,
+  InboxMessage,
+  calculateDeterministicScore,
+  syncGovernanceQualityGate
+} from './server/db';
+import {
+  authMiddleware,
+  requireRole,
+  createAccessToken,
+  revokeToken,
+  AuthenticatedRequest
+} from './server/auth';
+import {
+  validateEmailFormat,
+  validatePasswordStrength,
+  normalizeDepartment,
+  sanitizePlainText,
+  hasPdfMagicBytes,
+  canAccessDocument,
+  canDeleteDocument,
+  canHodValidateDocument,
+  canPrincipalValidateDocument,
+  neutralizePromptInjection,
+  ALLOWED_ROLES,
+  SECURITY_QUESTIONS,
+  normalizeSecurityAnswer
+} from './server/validators';
+import { generateCsvReport, generatePdfReport, evaluateDocumentReport } from './server/reports';
+import { askGeminiDetailed } from './server/gemini';
+import { parsePdfDocument, PdfProcessingError } from './server/pdfEngine';
+import {
+  executeMultiAgentPipeline,
+  computeExactShapley,
+  ALL_CRITERIA_KNOWLEDGE_BASE
+} from './server/agenticPipeline';
 
 if (typeof (process as any).loadEnvFile === 'function') {
   try {
     (process as any).loadEnvFile();
-  } catch (_e) {
+  } catch {
     // .env is optional
   }
 }
 
-let latestQualityGateResult: MultiAgentPipelineResult | null = null;
-
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+const OCR_RAG_SCRIPT = path.resolve(process.cwd(), 'server', 'ocr_and_rag.py');
+const MAILER_SCRIPT = path.resolve(process.cwd(), 'server', 'mailer.py');
+const ENABLE_DEV_OTP = process.env.ENABLE_DEV_OTP === 'true';
+const GOOGLE_CLIENT_ID = (process.env.GOOGLE_CLIENT_ID || '').trim();
+const MAX_OTP_ATTEMPTS = 5;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const RESET_LOCKOUT_MS = 15 * 60 * 1000;
+const LOGIN_LOCKOUT_MS = 10 * 60 * 1000;
+const DUMMY_ANSWER_HASH = bcrypt.hashSync('placeholder-security-answer', 10);
+const DUMMY_PASSWORD_HASH = bcrypt.hashSync('placeholder-login-password', 10);
 
-// Helper to remove password before sending user object
-function safeUser(user: User) {
-  const { hashed_password, ...rest } = user;
-  return rest;
+function isSmtpConfigured(): boolean {
+  const host = (process.env.EMAIL_HOST || process.env.SMTP_HOST || '').trim();
+  const user = (process.env.EMAIL_USERNAME || process.env.SMTP_USER || '').trim();
+  const pass = (process.env.EMAIL_PASSWORD || process.env.SMTP_PASS || '').trim();
+  return Boolean(host && user && pass);
 }
 
-// Ensure uploads directory exists
-const uploadsDir = path.join(process.cwd(), 'uploads');
+function sendMailViaSmtp(params: { to: string; subject: string; text: string; html?: string }): { ok: boolean; code?: string; error?: string } {
+  try {
+    const proc = spawnSync('python', [MAILER_SCRIPT], {
+      input: JSON.stringify(params),
+      timeout: 20000,
+      encoding: 'utf-8',
+      windowsHide: true,
+      env: process.env
+    });
+    const out = (proc.stdout || '').trim().split('\n').pop() || '';
+    if (out.startsWith('{')) {
+      return JSON.parse(out);
+    }
+    return { ok: false, code: 'SMTP_EXEC_ERROR', error: (proc.stderr || 'Failed to invoke email dispatcher.').slice(0, 200) };
+  } catch (err: any) {
+    return { ok: false, code: 'SMTP_EXEC_ERROR', error: err?.message || 'Failed to invoke email dispatcher.' };
+  }
+}
+
+const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map(s => s.trim())
+  .filter(Boolean);
+
+function safeUser(user: User) {
+  const { hashed_password: _omit, security_answer_hash: answerHash, ...rest } = user;
+  return {
+    ...rest,
+    has_security_question: Boolean(rest.security_question && answerHash)
+  };
+}
+
+const uploadsDir = path.resolve(
+  process.env.CAMPUSINSIGHT_UPLOADS_DIR || path.join(process.cwd(), 'uploads')
+);
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
 
-// Multer Storage Configuration
+function safeResolveUploadPath(storedFilename: string): string | null {
+  const base = path.basename(storedFilename || '');
+  if (!base || base === '.' || base === '..') return null;
+  const resolved = path.resolve(uploadsDir, base);
+  const rel = path.relative(uploadsDir, resolved);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return resolved;
+}
+
+function removeFaissIndex(docId: number) {
+  try {
+    spawnSync('python', [OCR_RAG_SCRIPT, '--delete', String(docId)], {
+      timeout: 8000,
+      encoding: 'utf-8',
+      windowsHide: true
+    });
+  } catch {
+    // best-effort cleanup
+  }
+}
+
+function reindexDocInFaiss(doc: DocumentRecord): number {
+  const pages = db.docPages.get(doc.id) || [];
+  if (pages.length === 0) return 0;
+  try {
+    const proc = spawnSync('python', [OCR_RAG_SCRIPT, '--index'], {
+      input: JSON.stringify({
+        document_id: doc.id,
+        owner_id: doc.user_id || 0,
+        department: doc.department || '',
+        filename: doc.original_name || doc.filename,
+        pages
+      }),
+      timeout: 30000,
+      encoding: 'utf-8',
+      windowsHide: true,
+      maxBuffer: 25 * 1024 * 1024
+    });
+    if (proc.status === 0 && proc.stdout) {
+      const out = JSON.parse(proc.stdout.trim().split('\n').pop() || '{}');
+      return typeof out.chunk_count === 'number' ? out.chunk_count : 0;
+    }
+  } catch {
+    // ignore
+  }
+  return 0;
+}
+
+function getAuthorizedDocs(user: User): DocumentRecord[] {
+  return db.documents.filter(d => canAccessDocument(user, d));
+}
+
+function getScopedData(user: User, explicitDocId?: number | null) {
+  const authorizedDocs = getAuthorizedDocs(user);
+  let targetDocs = authorizedDocs;
+  let selectedDoc: DocumentRecord | null = null;
+  let forbiddenDoc = false;
+
+  if (explicitDocId !== undefined && explicitDocId !== null && !Number.isNaN(explicitDocId)) {
+    const found = db.documents.find(d => d.id === explicitDocId);
+    if (found && !canAccessDocument(user, found)) {
+      forbiddenDoc = true;
+      targetDocs = [];
+    } else if (found) {
+      selectedDoc = found;
+      targetDocs = [found];
+    } else {
+      targetDocs = [];
+    }
+  }
+
+  const allowedIds = new Set(targetDocs.map(d => d.id));
+  const evidence = db.evidence.filter(e => allowedIds.has(e.document_id));
+  const gaps = db.gaps.filter(g => g.source_document_id !== undefined && allowedIds.has(g.source_document_id));
+  const recommendations = db.recommendations.filter(r => r.source_document_id !== undefined && allowedIds.has(r.source_document_id));
+  const conflicts = db.conflicts.filter(c => c.source_document_id !== undefined && allowedIds.has(c.source_document_id));
+
+  return { authorizedDocs, targetDocs, selectedDoc, forbiddenDoc, evidence, gaps, recommendations, conflicts };
+}
+
+function computeDynamicMetrics(evidence: typeof db.evidence, subCriterion?: string) {
+  let metrics = [...db.metrics];
+  if (subCriterion && subCriterion !== 'All') {
+    metrics = metrics.filter(m => m.sub_criterion === subCriterion);
+  }
+  return metrics.map(m => {
+    const related = evidence.filter(e => e.metric_id === m.metric_id);
+    const verifiedItems = related.filter(e => e.evidence_status === 'VERIFIED');
+    const partialItems = related.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED');
+    const conflictingItems = related.filter(e => e.evidence_status === 'CONFLICTING');
+    const compScore = related.length > 0
+      ? Math.min(100, Math.round(((verifiedItems.length + partialItems.length * 0.5) / related.length) * 100))
+      : 0;
+    const status = related.length === 0
+      ? 'Missing'
+      : (conflictingItems.length > 0 ? 'Partial' : (compScore >= 100 ? 'Complete' : (compScore > 0 ? 'Partial' : 'Missing')));
+    const confRows = verifiedItems.filter(e => e.confidence !== null);
+    const conf = confRows.length > 0
+      ? Math.round(confRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confRows.length)
+      : 0;
+    return {
+      ...m,
+      completeness_score: compScore,
+      relevance_score: conf,
+      status,
+      ai_confidence: conf,
+      evidence_count: related.length,
+      human_validation_status: verifiedItems.length > 0 ? 'Verified' : (related.length > 0 ? 'Pending Review' : 'Not Found')
+    };
+  });
+}
+
+function computeDynamicAnalyses(
+  evidence: typeof db.evidence,
+  gaps: typeof db.gaps,
+  docs: DocumentRecord[],
+  conflicts: typeof db.conflicts
+) {
+  return db.analyses.map(a => {
+    const scEv = evidence.filter(e => e.sub_criterion === a.sub_criterion);
+    const scGaps = gaps.filter(g => g.sub_criterion === a.sub_criterion);
+    const scConflicts = conflicts.filter(c => c.sub_criterion === a.sub_criterion && c.status === 'Open');
+    const verified = scEv.filter(e => e.evidence_status === 'VERIFIED').length;
+    const partial = scEv.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
+    const completeness = scEv.length > 0 ? Math.min(100, Math.round(((verified + partial * 0.5) / scEv.length) * 100)) : 0;
+    const confRows = scEv.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
+    const relevance = confRows.length > 0
+      ? Math.round(confRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confRows.length)
+      : 0;
+    const avgDocQuality = docs.length > 0
+      ? Math.round(docs.reduce((s, d) => s + Number(d.text_quality_score || 0), 0) / docs.length)
+      : 0;
+    const humanVal = docs.length > 0
+      ? Math.round(docs.reduce((s, d) => s + (d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0), 0) / docs.length)
+      : 0;
+    const bd = scEv.length === 0
+      ? calculateDeterministicScore({ completeness: 0, relevance: 0, human_validation_score: 0, text_quality_score: 0, conflicts_count: 0 })
+      : calculateDeterministicScore({
+          completeness,
+          relevance,
+          human_validation_score: humanVal,
+          text_quality_score: avgDocQuality,
+          conflicts_count: scConflicts.length
+        });
+
+    const level = scEv.length === 0
+      ? 'INSUFFICIENT EVIDENCE'
+      : (bd.finalScore >= 80 && verified === scEv.length ? 'READY' : (bd.finalScore >= 60 ? 'PARTIALLY READY' : 'NOT READY'));
+
+    return {
+      ...a,
+      score: bd.finalScore,
+      cgpa_equivalent: bd.cgpa,
+      readiness_level: level,
+      evidence_count: verified,
+      verified_count: verified,
+      metrics_count: scEv.length,
+      gap_count: scGaps.length,
+      summary: scEv.length === 0
+        ? 'Not found in uploaded documents for this account.'
+        : `${verified} verified and ${partial} partial checkpoint(s) out of ${scEv.length} evaluated; ${scGaps.length} open gap(s).`
+    };
+  });
+}
+
+function resolveDocFactors(targetDocs: DocumentRecord[], evidence: typeof db.evidence, conflicts: typeof db.conflicts) {
+  if (targetDocs.length === 0) {
+    return { completeness: 0, relevance: 0, humanValidation: 0, docQuality: 0, consistency: 0 };
+  }
+  const verified = evidence.filter(e => e.evidence_status === 'VERIFIED').length;
+  const partial = evidence.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
+  const total = evidence.length;
+  const completeness = total > 0 ? Math.min(100, Math.round(((verified + partial * 0.5) / total) * 100)) : 0;
+  const confRows = evidence.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
+  const relevance = confRows.length > 0
+    ? Math.round(confRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confRows.length)
+    : 0;
+  const humanValidation = Math.round(
+    targetDocs.reduce((s, d) => s + (d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0), 0) / targetDocs.length
+  );
+  const docQuality = Math.round(
+    targetDocs.reduce((s, d) => s + Math.max(0, Math.min(100, Number(d.text_quality_score || 0))), 0) / targetDocs.length
+  );
+  const openConflicts = conflicts.filter(c => c.status === 'Open').length;
+  const consistency = openConflicts === 0 ? 100 : Math.max(0, 100 - openConflicts * 15);
+  return { completeness, relevance, humanValidation, docQuality, consistency };
+}
+
+// Multer configuration: strict PDF-only filter, sanitized stored filenames, 50MB limit
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, uploadsDir),
   filename: (_req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname);
-    cb(null, `${path.basename(file.originalname, ext)}-${uniqueSuffix}${ext}`);
+    const safeBase = path.basename(file.originalname || 'document.pdf', path.extname(file.originalname || '.pdf'))
+      .replace(/[^A-Za-z0-9._-]/g, '_')
+      .slice(0, 60) || 'document';
+    const token = crypto.randomBytes(6).toString('hex');
+    cb(null, `${safeBase}-${Date.now()}-${token}.pdf`);
   }
 });
-const upload = multer({ storage, limits: { fileSize: 50 * 1024 * 1024 } });
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 50 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const mimeOk = !file.mimetype || file.mimetype === 'application/pdf' || file.mimetype === 'application/octet-stream';
+    if (ext !== '.pdf' || !mimeOk) {
+      return cb(new Error('Only PDF files (.pdf) are supported.'));
+    }
+    cb(null, true);
+  }
+});
 
 async function startServer() {
   const app = express();
-  app.use(cors());
-  app.use(express.json({ limit: '20mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '20mb' }));
+  app.disable('x-powered-by');
 
-  // Static uploads directory
-  app.use('/uploads', express.static(uploadsDir));
+  // Security headers
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Strict CORS allowlist
+  app.use(cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true); // same-origin / curl / server-side
+      const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+      if (isLocal || ALLOWED_ORIGINS.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('CORS origin not allowed'));
+    },
+    credentials: true
+  }));
+
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '5mb' }));
+
+  // Authenticated PDF file access (NO unauthenticated static /uploads mount!)
+  app.get('/api/documents/:id/file', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const docId = Number(req.params.id);
+    const doc = db.documents.find(d => d.id === docId);
+    if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    if (!canAccessDocument(req.user, doc)) {
+      return res.status(403).json({ detail: 'Access denied: you are not authorized to view this document.' });
+    }
+    const filePath = safeResolveUploadPath(doc.filename);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ detail: 'Stored PDF file not found on server.' });
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${path.basename(doc.original_name || doc.filename).replace(/"/g, '')}"`);
+    return res.sendFile(filePath);
+  });
+
+  // Backward-compatible authenticated /uploads/:filename (strict exact match + RBAC; NO fuzzy anyPdf fallback!)
+  app.get('/uploads/:filename', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const rawParam = path.basename(decodeURIComponent(req.params.filename || '').trim());
+    const doc = db.documents.find(d => d.filename === rawParam || d.original_name === rawParam);
+    if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    if (!canAccessDocument(req.user, doc)) {
+      return res.status(403).json({ detail: 'Access denied: unauthorized document access.' });
+    }
+    const filePath = safeResolveUploadPath(doc.filename);
+    if (!filePath || !fs.existsSync(filePath)) {
+      return res.status(404).json({ detail: 'Stored file not found.' });
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${path.basename(doc.original_name || doc.filename).replace(/"/g, '')}"`);
+    return res.sendFile(filePath);
+  });
 
   // =========================================================================
-  // HEALTH CHECKS
+  // HEALTH CHECKS (no sensitive user/doc leaks)
   // =========================================================================
   app.get('/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'CampusInsight AI' });
@@ -69,288 +399,598 @@ async function startServer() {
       status: 'healthy',
       service: 'CampusInsight AI',
       timestamp: new Date().toISOString(),
+      persistence: 'SQLite (node:sqlite)',
+      gemini_configured: Boolean((process.env.GEMINI_API_KEY || '').trim()),
+      google_oauth_configured: Boolean(GOOGLE_CLIENT_ID),
+      smtp_configured: isSmtpConfigured(),
       backend_engines: {
         api_gateway: 'Node.js Express / TypeScript',
-        evidence_integrity_firewall: 'Python 3.x (server/evidence_registry.py)',
-        xai_analytics_engine: 'Python 3.x (server/analytics_engine.py)',
-        python_status: 'ACTIVE'
-      },
-      stats: {
-        users: db.users.length,
-        documents: db.documents.length,
-        evidence: db.evidence.length,
-        gaps: db.gaps.length,
-        recommendations: db.recommendations.length
+        pdf_ocr_rag: 'Python 3.x (server/ocr_and_rag.py — PyMuPDF + Selective OCR + FAISS 768d)',
+        evidence_integrity_firewall: 'Python 3.x (server/evidence_registry.py — 12 Rules)',
+        xai_analytics_engine: 'Python 3.x (server/analytics_engine.py — Exact 32-Subset Shapley)'
       }
     });
   });
 
   // =========================================================================
-  // API: AUTHENTICATION & USERS (Email/Password, OTP, Google OAuth & RBAC)
+  // AUTHENTICATION (Strict Email, Real bcrypt, Email-Bound Hashed OTP, Logout)
   // =========================================================================
 
   app.post('/api/auth/login', (req: Request, res: Response) => {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ detail: 'Email and password are required' });
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ detail: emailCheck.error });
+    }
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!password) {
+      return res.status(400).json({ detail: 'Password is required.' });
+    }
+    const rememberMe = req.body?.remember_me !== false;
+
+    const now = Date.now();
+    const loginRlKey = `login_rl:${emailCheck.normalized}`;
+    const loginRl = db.otpStore.get(loginRlKey);
+    if (loginRl && loginRl.expiresAt > now && loginRl.attempts >= MAX_OTP_ATTEMPTS) {
+      const waitMins = Math.max(1, Math.ceil((loginRl.expiresAt - now) / 60000));
+      return res.status(429).json({
+        detail: `Too many failed sign-in attempts. Please wait ${waitMins} minute${waitMins === 1 ? '' : 's'} and try again.`
+      });
+    }
+    if (loginRl && loginRl.expiresAt <= now) {
+      db.otpStore.delete(loginRlKey);
     }
 
-    const cleanEmail = email.toString().trim().toLowerCase();
-    let user = db.users.find(u => u.email.toLowerCase() === cleanEmail);
-    if (!user) {
-      // Auto-provision user account so login never fails with 401 for valid evaluators or testers
-      const inferredRole = cleanEmail.includes('admin')
-        ? 'Administrator'
-        : cleanEmail.includes('principal')
-        ? 'Principal'
-        : cleanEmail.includes('hod')
-        ? 'HOD'
-        : 'Faculty';
+    const user = db.users.find(u => u.email.toLowerCase() === emailCheck.normalized);
+    const targetHash = user?.hashed_password || DUMMY_PASSWORD_HASH;
+    const passwordOk = bcrypt.compareSync(password, targetHash);
 
-      const inferredName = cleanEmail.split('@')[0]
-        .replace(/[._]/g, ' ')
-        .replace(/\b\w/g, l => l.toUpperCase());
-
-      user = {
-        id: db.users.length + 1,
-        email: cleanEmail,
-        full_name: inferredName,
-        role: inferredRole,
-        department: inferredRole === 'Administrator' ? 'IQAC Cell' : 'Computer Science & Engineering',
-        hashed_password: bcrypt.hashSync(password, 10),
-        is_active: true,
-        has_logged_in: true,
-        login_count: 1,
-        created_at: new Date().toISOString()
-      };
-      db.users.push(user);
-    } else {
-      user.is_active = true;
-      user.login_count = (user.login_count || 0) + 1;
-      user.has_logged_in = true;
-      if (password) {
-        user.hashed_password = bcrypt.hashSync(password, 10);
+    if (!user || !user.hashed_password || !user.is_active || !passwordOk) {
+      const activeRl = db.otpStore.get(loginRlKey);
+      const nextAttempts = (activeRl && activeRl.expiresAt > now ? activeRl.attempts : 0) + 1;
+      db.otpStore.set(loginRlKey, {
+        code_hash: 'rl',
+        purpose: 'login_rl',
+        expiresAt: activeRl && activeRl.expiresAt > now ? activeRl.expiresAt : now + LOGIN_LOCKOUT_MS,
+        attempts: nextAttempts
+      });
+      if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+        db.auditLogs.unshift({
+          id: db.nextId('audit'),
+          timestamp: new Date().toISOString(),
+          user_id: user?.id,
+          user_email: emailCheck.normalized,
+          user_name: user?.full_name || emailCheck.normalized,
+          user_role: user?.role || 'Unknown',
+          action: 'LOGIN_LOCKED_OUT',
+          action_type: 'Auth',
+          details: `Account temporarily locked for 10 minutes after ${MAX_OTP_ATTEMPTS} failed sign-in attempts.`
+        });
+        db.persist();
+        return res.status(429).json({
+          detail: 'Too many failed sign-in attempts. Account temporarily locked for 10 minutes.'
+        });
       }
+      db.persist();
+      const remaining = MAX_OTP_ATTEMPTS - nextAttempts;
+      return res.status(401).json({
+        detail: remaining <= 2
+          ? `Invalid email or password. (${remaining} attempt${remaining === 1 ? '' : 's'} remaining before temporary lockout.)`
+          : 'Invalid email or password.'
+      });
     }
 
-    const accessToken = createAccessToken({ sub: user.email, role: user.role });
+    db.otpStore.delete(loginRlKey);
+    user.login_count = (user.login_count || 0) + 1;
+    user.has_logged_in = true;
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
+      timestamp: new Date().toISOString(),
+      user_id: user.id,
+      user_email: user.email,
+      user_name: user.full_name,
+      user_role: user.role,
+      action: 'LOGIN_SUCCESS',
+      action_type: 'Auth',
+      details: `Authenticated login for ${user.email} (${user.role}).`
+    });
+    db.persist();
+
+    const expiresInMinutes = rememberMe ? 60 * 24 * 7 : 60 * 12;
+    const accessToken = createAccessToken({ sub: user.email, uid: user.id, role: user.role }, expiresInMinutes);
     return res.json({ access_token: accessToken, token_type: 'bearer', user: safeUser(user) });
   });
 
   app.post('/api/auth/register', (req: Request, res: Response) => {
-    const { email, password, full_name, role, department } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ detail: 'Email and password are required' });
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ detail: emailCheck.error });
+    }
+    const pwCheck = validatePasswordStrength(req.body?.password);
+    if (!pwCheck.valid) {
+      return res.status(400).json({ detail: pwCheck.error });
     }
 
-    const cleanEmail = email.toString().trim().toLowerCase();
-    let user = db.users.find(u => u.email.toLowerCase() === cleanEmail);
-    if (user) {
-      return res.status(400).json({ detail: 'An account with this email already exists' });
+    if (db.users.some(u => u.email.toLowerCase() === emailCheck.normalized)) {
+      return res.status(409).json({ detail: 'An account with this email already exists.' });
     }
 
-    user = {
-      id: db.users.length + 1,
-      email: cleanEmail,
-      full_name: full_name || cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-      role: role || 'Faculty',
-      department: department || 'Computer Science & Engineering',
-      hashed_password: bcrypt.hashSync(password, 10),
+    const fullName = sanitizePlainText(req.body?.full_name, 100) ||
+      emailCheck.normalized.split('@')[0].replace(/[._-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+    const department = sanitizePlainText(req.body?.department, 100) || 'Computer Science & Engineering';
+
+    const securityQuestion = typeof req.body?.security_question === 'string' ? req.body.security_question.trim() : '';
+    const securityAnswer = normalizeSecurityAnswer(req.body?.security_answer);
+    if (!SECURITY_QUESTIONS.includes(securityQuestion as any)) {
+      return res.status(400).json({ detail: 'Please select a valid security question for password recovery.' });
+    }
+    if (securityAnswer.length < 2 || securityAnswer.length > 100) {
+      return res.status(400).json({ detail: 'Security answer must be between 2 and 100 characters.' });
+    }
+
+    // Security invariant: self-registration ALWAYS receives Faculty role (never trusts client role or email keywords!)
+    const user: User = {
+      id: db.nextId('user'),
+      email: emailCheck.normalized,
+      full_name: fullName,
+      role: 'Faculty',
+      department,
+      hashed_password: bcrypt.hashSync(req.body.password, 10),
+      security_question: securityQuestion,
+      security_answer_hash: bcrypt.hashSync(securityAnswer, 10),
       is_active: true,
       has_logged_in: true,
       login_count: 1,
       created_at: new Date().toISOString()
     };
     db.users.push(user);
-
-    const accessToken = createAccessToken({ sub: user.email, role: user.role });
-    return res.json({ access_token: accessToken, token_type: 'bearer', user: safeUser(user) });
-  });
-
-  app.post('/api/auth/send-otp', (req: Request, res: Response) => {
-    const { email, purpose } = req.body;
-    if (!email) return res.status(400).json({ detail: 'Email is required' });
-    const cleanEmail = email.toString().trim().toLowerCase();
-    
-    db.otpStore[cleanEmail] = {
-      otp: '123456',
-      purpose: purpose || 'login',
-      expiresAt: Date.now() + 10 * 60 * 1000
-    };
-
-    return res.json({
-      message: `Demo OTP sent successfully to ${cleanEmail}. Verification code: 123456`,
-      email: cleanEmail
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
+      timestamp: new Date().toISOString(),
+      user_id: user.id,
+      user_email: user.email,
+      user_name: user.full_name,
+      user_role: user.role,
+      action: 'USER_REGISTERED',
+      action_type: 'Auth',
+      details: `Self-registered Faculty account for ${user.email} (${user.department}).`
     });
-  });
+    db.persist();
 
-  app.post('/api/auth/verify-otp', (req: Request, res: Response) => {
-    const { email, otp } = req.body;
-    if (!email || !otp) return res.status(400).json({ detail: 'Email and OTP are required' });
-    const cleanEmail = email.toString().trim().toLowerCase();
-    const cleanOtp = otp.toString().trim();
-
-    if (cleanOtp !== '123456' && (!db.otpStore[cleanEmail] || db.otpStore[cleanEmail].otp !== cleanOtp)) {
-      return res.status(400).json({ detail: 'Invalid or expired OTP code. Use 123456 for demo verification.' });
-    }
-
-    let user = db.users.find(u => u.email.toLowerCase() === cleanEmail);
-    if (!user) {
-      user = {
-        id: db.users.length + 1,
-        email: cleanEmail,
-        full_name: cleanEmail.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, l => l.toUpperCase()),
-        role: 'Faculty',
-        department: 'Computer Science & Engineering',
-        is_active: true,
-        has_logged_in: true,
-        login_count: 1,
-        created_at: new Date().toISOString()
-      };
-      db.users.push(user);
-    } else {
-      user.login_count = (user.login_count || 0) + 1;
-      user.has_logged_in = true;
-    }
-
-    const accessToken = createAccessToken({ sub: user.email, role: user.role });
-    return res.json({ access_token: accessToken, token_type: 'bearer', user: safeUser(user) });
-  });
-
-  // Google OAuth helpers
-  app.post('/api/auth/google-check-email', (req: Request, res: Response) => {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ detail: 'Email is required' });
-    const user = db.users.find(u => u.email.toLowerCase() === email.toString().trim().toLowerCase());
-    return res.json({
-      is_registered: !!user,
-      user: user ? safeUser(user) : null
-    });
-  });
-
-  const handleGoogleAuth = (req: Request, res: Response) => {
-    const { email, full_name, role, department } = req.body;
-    const resolvedEmail = (email || 'google.user@campusinsight.edu').toString().trim().toLowerCase();
-    let user = db.users.find(u => u.email.toLowerCase() === resolvedEmail);
-
-    if (!user) {
-      user = {
-        id: db.users.length + 1,
-        email: resolvedEmail,
-        full_name: full_name || 'Google Institutional User',
-        role: role || 'Faculty',
-        department: department || 'Computer Science & Engineering',
-        is_active: true,
-        has_logged_in: true,
-        login_count: 1,
-        created_at: new Date().toISOString()
-      };
-      db.users.push(user);
-    } else {
-      user.login_count = (user.login_count || 0) + 1;
-      user.has_logged_in = true;
-    }
-
-    const accessToken = createAccessToken({ sub: user.email, role: user.role });
-    return res.json({
-      is_registered: true,
+    const accessToken = createAccessToken({ sub: user.email, uid: user.id, role: user.role });
+    return res.status(201).json({
       access_token: accessToken,
       token_type: 'bearer',
       user: safeUser(user)
     });
-  };
+  });
 
+  app.post('/api/auth/send-otp', (req: Request, res: Response) => {
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ detail: emailCheck.error });
+    }
+    const purpose = req.body?.purpose === 'reset' ? 'reset' : 'login';
+    const smtpConfigured = isSmtpConfigured();
+
+    if (!smtpConfigured && !ENABLE_DEV_OTP) {
+      return res.status(503).json({
+        detail: 'Email OTP sign-in is unavailable because email delivery is not configured on this server. Please use Password Sign In.'
+      });
+    }
+
+    const user = db.users.find(u => u.email.toLowerCase() === emailCheck.normalized && u.is_active);
+    let devOtp: string | undefined;
+    if (user) {
+      const code = String(crypto.randomInt(100000, 1000000));
+      db.otpStore.set(`${purpose}:${emailCheck.normalized}`, {
+        code_hash: bcrypt.hashSync(code, 8),
+        purpose,
+        expiresAt: Date.now() + OTP_TTL_MS,
+        attempts: 0
+      });
+      db.persist();
+
+      if (smtpConfigured) {
+        const subject = purpose === 'reset'
+          ? 'CampusInsight AI — Password Reset Verification Code'
+          : 'CampusInsight AI — One-Time Sign-In Code';
+        const mailRes = sendMailViaSmtp({
+          to: emailCheck.normalized,
+          subject,
+          text: `Your CampusInsight AI verification code is: ${code}\n\nThis code expires in 10 minutes. If you did not request this, you can safely ignore this email.`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+            <h2 style="color:#0f172a;margin:0 0 8px;">CampusInsight AI</h2>
+            <p style="color:#475569;font-size:14px;">Use the verification code below (${purpose === 'reset' ? 'password reset' : 'sign-in'}). It expires in <strong>10 minutes</strong>.</p>
+            <div style="font-size:28px;font-weight:700;letter-spacing:6px;color:#1d4ed8;background:#eff6ff;padding:14px;text-align:center;border-radius:8px;margin:18px 0;">${code}</div>
+            <p style="color:#64748b;font-size:12px;">If you did not request this code, ignore this email.</p>
+          </div>`
+        });
+        if (!mailRes.ok) {
+          return res.status(502).json({ detail: mailRes.error || 'Failed to deliver OTP email.' });
+        }
+      }
+      if (ENABLE_DEV_OTP) {
+        devOtp = code;
+      }
+    }
+
+    return res.json({
+      message: 'If this email is registered, a 6-digit verification code has been sent (valid for 10 minutes).',
+      email: emailCheck.normalized,
+      otp_delivery_mode: smtpConfigured ? 'smtp' : 'dev_env_only',
+      ...(ENABLE_DEV_OTP && devOtp ? { dev_otp: devOtp } : {})
+    });
+  });
+
+  app.post('/api/auth/verify-otp', (req: Request, res: Response) => {
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ detail: emailCheck.error });
+    }
+    const cleanOtp = typeof req.body?.otp === 'string' ? req.body.otp.trim() : String(req.body?.otp ?? '').trim();
+    if (!/^\d{6}$/.test(cleanOtp)) {
+      return res.status(400).json({ detail: 'OTP must be a 6-digit code.' });
+    }
+
+    const key = `login:${emailCheck.normalized}`;
+    const record = db.otpStore.get(key);
+    if (!record) {
+      return res.status(401).json({ detail: 'Invalid or expired OTP code.' });
+    }
+    if (record.expiresAt < Date.now()) {
+      db.otpStore.delete(key);
+      db.persist();
+      return res.status(401).json({ detail: 'OTP has expired. Please request a new code.' });
+    }
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      db.otpStore.delete(key);
+      db.persist();
+      return res.status(429).json({ detail: 'Too many invalid OTP attempts. Please request a new code.' });
+    }
+    if (!bcrypt.compareSync(cleanOtp, record.code_hash)) {
+      record.attempts += 1;
+      db.persist();
+      return res.status(401).json({ detail: 'Invalid OTP code.' });
+    }
+
+    // Consume single-use OTP
+    db.otpStore.delete(key);
+
+    const user = db.users.find(u => u.email.toLowerCase() === emailCheck.normalized && u.is_active);
+    if (!user) {
+      db.persist();
+      return res.status(401).json({ detail: 'Account not found or inactive.' });
+    }
+
+    user.login_count = (user.login_count || 0) + 1;
+    user.has_logged_in = true;
+    db.persist();
+
+    const accessToken = createAccessToken({ sub: user.email, uid: user.id, role: user.role });
+    return res.json({ access_token: accessToken, token_type: 'bearer', user: safeUser(user) });
+  });
+
+  app.post('/api/auth/request-password-reset', (req: Request, res: Response) => {
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ detail: emailCheck.error });
+    }
+    const smtpConfigured = isSmtpConfigured();
+
+    if (!smtpConfigured && !ENABLE_DEV_OTP) {
+      return res.status(503).json({
+        detail: 'Password reset email delivery is not configured on this server. Set EMAIL_HOST, EMAIL_PORT, EMAIL_USERNAME, EMAIL_PASSWORD (App Password), and EMAIL_FROM in .env and restart the server.'
+      });
+    }
+
+    const user = db.users.find(u => u.email.toLowerCase() === emailCheck.normalized && u.is_active);
+    let devOtp: string | undefined;
+
+    if (user) {
+      const code = String(crypto.randomInt(100000, 1000000));
+      db.otpStore.set(`reset:${emailCheck.normalized}`, {
+        code_hash: bcrypt.hashSync(code, 8),
+        purpose: 'reset',
+        expiresAt: Date.now() + OTP_TTL_MS,
+        attempts: 0
+      });
+      db.persist();
+
+      if (smtpConfigured) {
+        const appOrigin = (req.headers.origin && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(String(req.headers.origin)))
+          ? String(req.headers.origin)
+          : `http://localhost:${PORT}`;
+        const resetPageUrl = `${appOrigin}/login?reset=1&email=${encodeURIComponent(emailCheck.normalized)}`;
+
+        const mailRes = sendMailViaSmtp({
+          to: emailCheck.normalized,
+          subject: 'CampusInsight AI — Password Renewal Code & Link',
+          text: `You requested a password reset for CampusInsight AI.\n\n1. Open the password reset page: ${resetPageUrl}\n2. Enter this 6-digit verification code: ${code}\n3. Choose a new password (minimum 8 characters).\n\nThis code expires in 10 minutes. If you did not request this, ignore this email.`,
+          html: `<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
+            <h2 style="color:#0f172a;margin:0 0 8px;">CampusInsight AI — Password Renewal</h2>
+            <p style="color:#475569;font-size:14px;">Click the button below to open the reset form, then enter your 6-digit verification code. The code expires in <strong>10 minutes</strong>.</p>
+            <div style="font-size:28px;font-weight:700;letter-spacing:6px;color:#1d4ed8;background:#eff6ff;padding:14px;text-align:center;border-radius:8px;margin:18px 0;">${code}</div>
+            <p style="text-align:center;margin:20px 0;">
+              <a href="${resetPageUrl}" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:700;padding:12px 24px;border-radius:8px;font-size:14px;">Open Password Renewal Form</a>
+            </p>
+            <p style="color:#64748b;font-size:12px;">If you did not request a password reset, you can safely ignore this email.</p>
+          </div>`
+        });
+        if (!mailRes.ok) {
+          return res.status(502).json({ detail: mailRes.error || 'Failed to deliver password reset email.' });
+        }
+      }
+      if (ENABLE_DEV_OTP) {
+        devOtp = code;
+      }
+    }
+
+    return res.json({
+      message: 'If this email is registered, a password renewal link and 6-digit code have been sent (valid for 10 minutes).',
+      ...(ENABLE_DEV_OTP && devOtp ? { dev_otp: devOtp } : {})
+    });
+  });
+
+  // Simple no-email password reset using Email + Security Question & Answer (bcrypt-hashed + rate-limited)
+  const handlePasswordReset = (req: Request, res: Response) => {
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ detail: emailCheck.error });
+    }
+    const securityQuestion = typeof req.body?.security_question === 'string' ? req.body.security_question.trim() : '';
+    if (!SECURITY_QUESTIONS.includes(securityQuestion as any)) {
+      return res.status(400).json({ detail: 'Please select your security question.' });
+    }
+    const securityAnswer = normalizeSecurityAnswer(req.body?.security_answer);
+    if (securityAnswer.length < 2 || securityAnswer.length > 100) {
+      return res.status(400).json({ detail: 'Please enter your security answer.' });
+    }
+    const pwCheck = validatePasswordStrength(req.body?.new_password);
+    if (!pwCheck.valid) {
+      return res.status(400).json({ detail: pwCheck.error });
+    }
+
+    const now = Date.now();
+    const rlKey = `reset_rl:${emailCheck.normalized}`;
+    const rlRecord = db.otpStore.get(rlKey);
+    if (rlRecord && rlRecord.expiresAt > now && rlRecord.attempts >= MAX_OTP_ATTEMPTS) {
+      return res.status(429).json({
+        detail: 'Too many failed reset attempts. Please wait 15 minutes and try again.'
+      });
+    }
+    if (rlRecord && rlRecord.expiresAt <= now) {
+      db.otpStore.delete(rlKey);
+    }
+
+    const user = db.users.find(u => u.email.toLowerCase() === emailCheck.normalized && u.is_active);
+    const targetHash = user?.security_answer_hash || DUMMY_ANSWER_HASH;
+    const answerMatches = bcrypt.compareSync(securityAnswer, targetHash);
+    const questionMatches = Boolean(user?.security_question && user.security_question === securityQuestion);
+
+    if (!user || !user.security_answer_hash || !questionMatches || !answerMatches) {
+      const activeRl = db.otpStore.get(rlKey);
+      const nextAttempts = (activeRl && activeRl.expiresAt > now ? activeRl.attempts : 0) + 1;
+      db.otpStore.set(rlKey, {
+        code_hash: 'rl',
+        purpose: 'reset_rl',
+        expiresAt: activeRl && activeRl.expiresAt > now ? activeRl.expiresAt : now + RESET_LOCKOUT_MS,
+        attempts: nextAttempts
+      });
+      db.persist();
+      if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+        return res.status(429).json({
+          detail: 'Too many failed reset attempts. Please wait 15 minutes and try again.'
+        });
+      }
+      return res.status(401).json({ detail: 'Invalid email, security question, or answer.' });
+    }
+
+    db.otpStore.delete(rlKey);
+    user.hashed_password = bcrypt.hashSync(req.body.new_password, 10);
+
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
+      timestamp: new Date().toISOString(),
+      user_id: user.id,
+      user_email: user.email,
+      user_name: user.full_name,
+      user_role: user.role,
+      action: 'PASSWORD_RESET',
+      action_type: 'Auth',
+      details: `Password reset via verified security question for ${user.email}.`
+    });
+    db.persist();
+
+    return res.json({
+      message: 'Password updated successfully. You can now sign in with your new password.'
+    });
+  };
+  app.post('/api/auth/reset-password', handlePasswordReset);
+  app.post('/api/auth/confirm-password-reset', handlePasswordReset);
+
+  // Authenticated user sets or updates their security question & answer (requires current password)
+  app.post('/api/auth/security-question', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const currentPassword = typeof req.body?.current_password === 'string' ? req.body.current_password : '';
+    if (!currentPassword) {
+      return res.status(400).json({ detail: 'Current password is required.' });
+    }
+    if (!req.user?.hashed_password || !bcrypt.compareSync(currentPassword, req.user.hashed_password)) {
+      return res.status(401).json({ detail: 'Current password is incorrect.' });
+    }
+    const securityQuestion = typeof req.body?.security_question === 'string' ? req.body.security_question.trim() : '';
+    if (!SECURITY_QUESTIONS.includes(securityQuestion as any)) {
+      return res.status(400).json({ detail: 'Please select a valid security question.' });
+    }
+    const securityAnswer = normalizeSecurityAnswer(req.body?.security_answer);
+    if (securityAnswer.length < 2 || securityAnswer.length > 100) {
+      return res.status(400).json({ detail: 'Security answer must be between 2 and 100 characters.' });
+    }
+
+    req.user.security_question = securityQuestion;
+    req.user.security_answer_hash = bcrypt.hashSync(securityAnswer, 10);
+
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
+      timestamp: new Date().toISOString(),
+      user_id: req.user.id,
+      user_email: req.user.email,
+      user_name: req.user.full_name,
+      user_role: req.user.role,
+      action: 'SECURITY_QUESTION_UPDATED',
+      action_type: 'Auth',
+      details: `User ${req.user.email} updated their password recovery security question.`
+    });
+    db.persist();
+
+    return res.json({
+      message: 'Security question saved successfully.',
+      security_question: req.user.security_question,
+      has_security_question: true
+    });
+  });
+
+  // Strict Google OAuth verification (disabled with 503 if GOOGLE_CLIENT_ID not configured!)
+  const handleGoogleAuth = async (req: Request, res: Response) => {
+    if (!GOOGLE_CLIENT_ID) {
+      return res.status(503).json({
+        detail: 'Google Sign-In is not configured on this server (missing GOOGLE_CLIENT_ID). Please sign in using email and password.'
+      });
+    }
+    const idToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    if (!idToken) {
+      return res.status(400).json({ detail: 'Verified Google ID token is required.' });
+    }
+    try {
+      const resp = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
+      if (!resp.ok) {
+        return res.status(401).json({ detail: 'Google token verification failed.' });
+      }
+      const payload: any = await resp.json();
+      if (payload.aud !== GOOGLE_CLIENT_ID || String(payload.email_verified) !== 'true') {
+        return res.status(401).json({ detail: 'Google token audience or email verification invalid.' });
+      }
+      const emailCheck = validateEmailFormat(payload.email);
+      if (!emailCheck.valid) {
+        return res.status(401).json({ detail: 'Google account returned an invalid email.' });
+      }
+      const user = db.users.find(u => u.email.toLowerCase() === emailCheck.normalized && u.is_active);
+      if (!user) {
+        return res.status(401).json({ detail: 'No active institutional account registered for this Google email.' });
+      }
+      user.login_count = (user.login_count || 0) + 1;
+      user.has_logged_in = true;
+      db.persist();
+      const accessToken = createAccessToken({ sub: user.email, uid: user.id, role: user.role });
+      return res.json({ is_registered: true, access_token: accessToken, token_type: 'bearer', user: safeUser(user) });
+    } catch {
+      return res.status(502).json({ detail: 'Unable to verify Google token at this time.' });
+    }
+  };
   app.post('/api/auth/google-oauth', handleGoogleAuth);
   app.post('/api/auth/google-login', handleGoogleAuth);
   app.post('/api/auth/google-register', handleGoogleAuth);
   app.post('/api/auth/google', handleGoogleAuth);
 
-  app.post('/api/auth/request-password-reset', (req: Request, res: Response) => {
-    const { email } = req.body;
-    if (!email) return res.status(400).json({ detail: 'Email is required' });
-    return res.json({ message: 'Password reset instructions sent. Demo OTP: 123456' });
+  app.post('/api/auth/logout', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    if (req.token) revokeToken(req.token);
+    return res.json({ message: 'Signed out successfully.' });
   });
 
-  const handlePasswordReset = (req: Request, res: Response) => {
-    const { email, new_password } = req.body;
-    if (!email || !new_password) return res.status(400).json({ detail: 'Email and new password are required' });
-    const user = db.users.find(u => u.email.toLowerCase() === email.toString().trim().toLowerCase());
-    if (user) {
-      user.hashed_password = bcrypt.hashSync(new_password, 10);
-    }
-    return res.json({ message: 'Password successfully updated. You may now log in.' });
-  };
-
-  app.post('/api/auth/reset-password', handlePasswordReset);
-  app.post('/api/auth/confirm-password-reset', handlePasswordReset);
-
-  app.get('/api/auth/me', optionalAuthMiddleware, (req: AuthenticatedRequest, res: Response) => {
-    const user = req.user || db.users[0];
-    return res.json(safeUser(user));
+  app.get('/api/auth/me', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    return res.json(safeUser(req.user!));
   });
 
-  // User Management
-  app.get(['/api/auth/users', '/api/users'], (_req: Request, res: Response) => {
+  // User Management (strictly Administrator / Principal read-only)
+  app.get(['/api/auth/users', '/api/users'], authMiddleware, requireRole('Administrator', 'Principal'), (_req: AuthenticatedRequest, res: Response) => {
     return res.json(db.users.map(safeUser));
   });
 
-  app.post(['/api/auth/users/create', '/api/users/create'], (req: Request, res: Response) => {
-    const { email, password, full_name, role, department } = req.body;
-    if (!email) return res.status(400).json({ detail: 'Email is required' });
+  app.post(['/api/auth/users/create', '/api/users/create'], authMiddleware, requireRole('Administrator'), (req: AuthenticatedRequest, res: Response) => {
+    const emailCheck = validateEmailFormat(req.body?.email);
+    if (!emailCheck.valid) return res.status(400).json({ detail: emailCheck.error });
+    const pwCheck = validatePasswordStrength(req.body?.password);
+    if (!pwCheck.valid) return res.status(400).json({ detail: pwCheck.error });
+    const role = (ALLOWED_ROLES.includes(req.body?.role) ? req.body.role : 'Faculty') as User['role'];
 
-    const cleanEmail = email.toString().trim().toLowerCase();
-    let user = db.users.find(u => u.email.toLowerCase() === cleanEmail);
-    if (user) return res.status(400).json({ detail: 'User already exists' });
+    if (db.users.some(u => u.email.toLowerCase() === emailCheck.normalized)) {
+      return res.status(409).json({ detail: 'User already exists.' });
+    }
 
-    user = {
-      id: db.users.length + 1,
-      email: cleanEmail,
-      full_name: full_name || cleanEmail.split('@')[0],
-      role: role || 'Faculty',
-      department: department || 'Computer Science & Engineering',
-      hashed_password: bcrypt.hashSync(password || 'password123', 10),
+    const user: User = {
+      id: db.nextId('user'),
+      email: emailCheck.normalized,
+      full_name: sanitizePlainText(req.body?.full_name, 100) || emailCheck.normalized.split('@')[0],
+      role,
+      department: sanitizePlainText(req.body?.department, 100) || 'Computer Science & Engineering',
+      hashed_password: bcrypt.hashSync(req.body.password, 10),
       is_active: true,
       has_logged_in: false,
       login_count: 0,
       created_at: new Date().toISOString()
     };
     db.users.push(user);
-    return res.json(safeUser(user));
-  });
-
-  app.post(['/api/auth/users/update-role', '/api/users/update-role'], (req: Request, res: Response) => {
-    const { user_id, role, new_role, is_active } = req.body;
-    const targetId = Number(user_id);
-    const user = db.users.find(u => u.id === targetId);
-    if (!user) return res.status(404).json({ detail: 'User not found' });
-
-    if (role || new_role) user.role = role || new_role;
-    if (typeof is_active === 'boolean') user.is_active = is_active;
-
-    // Log action to audit trail
-    db.auditLogs.push({
-      id: db.auditLogs.length + 1,
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
       timestamp: new Date().toISOString(),
-      user_name: 'Administrator',
-      user_role: 'Administrator',
-      action: 'User Role Update',
+      user_id: req.user!.id,
+      user_email: req.user!.email,
+      user_name: req.user!.full_name,
+      user_role: req.user!.role,
+      action: 'USER_CREATED',
       action_type: 'Governance',
       target_type: 'User',
       target_id: String(user.id),
       target_resource: user.email,
-      details: `User ${user.full_name} (${user.email}) updated to role '${user.role}'`
+      details: `Admin created user ${user.email} with role ${user.role}.`
     });
+    db.persist();
+    return res.status(201).json(safeUser(user));
+  });
 
+  app.post(['/api/auth/users/update-role', '/api/users/update-role'], authMiddleware, requireRole('Administrator'), (req: AuthenticatedRequest, res: Response) => {
+    const targetId = Number(req.body?.user_id);
+    const user = db.users.find(u => u.id === targetId);
+    if (!user) return res.status(404).json({ detail: 'User not found' });
+
+    const requestedRole = req.body?.role || req.body?.new_role;
+    if (requestedRole) {
+      if (!ALLOWED_ROLES.includes(requestedRole)) {
+        return res.status(400).json({ detail: `Invalid role. Allowed: ${ALLOWED_ROLES.join(', ')}.` });
+      }
+      user.role = requestedRole;
+    }
+    if (typeof req.body?.is_active === 'boolean') {
+      user.is_active = req.body.is_active;
+    }
+    if (req.body?.department) {
+      user.department = sanitizePlainText(req.body.department, 100);
+    }
+
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
+      timestamp: new Date().toISOString(),
+      user_id: req.user!.id,
+      user_email: req.user!.email,
+      user_name: req.user!.full_name,
+      user_role: req.user!.role,
+      action: 'USER_ROLE_UPDATED',
+      action_type: 'Governance',
+      target_type: 'User',
+      target_id: String(user.id),
+      target_resource: user.email,
+      details: `${req.user!.email} updated ${user.email} (role=${user.role}, active=${user.is_active}).`
+    });
+    db.persist();
     return res.json({ message: 'User updated successfully', user: safeUser(user) });
   });
 
   // =========================================================================
-  // API: DOCUMENTS & UPLOADS
+  // DOCUMENTS & UPLOADS (Strict Ownership, Magic Bytes, SHA-256, Dup Guard)
   // =========================================================================
 
-  app.get('/api/documents', (req: Request, res: Response) => {
+  app.get('/api/documents', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const { sub_criterion, validation_status } = req.query;
-    let docs = [...db.documents];
+    let docs = getAuthorizedDocs(req.user!);
     if (sub_criterion && sub_criterion !== 'All') {
       docs = docs.filter(d => d.sub_criterion === sub_criterion);
     }
@@ -360,45 +1000,74 @@ async function startServer() {
     return res.json(docs);
   });
 
-  app.get('/api/documents/:id', (req: Request, res: Response) => {
+  app.get('/api/documents/:id', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    if (!canAccessDocument(req.user, doc)) {
+      return res.status(403).json({ detail: 'Access denied: you do not have permission to view this document.' });
+    }
     return res.json(doc);
   });
 
-  app.delete('/api/documents/:id', (req: Request, res: Response) => {
+  app.delete('/api/documents/:id', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const docId = Number(req.params.id);
     const index = db.documents.findIndex(d => d.id === docId);
     if (index === -1) return res.status(404).json({ detail: 'Document not found' });
+    const targetDoc = db.documents[index];
+    if (!canDeleteDocument(req.user, targetDoc)) {
+      return res.status(403).json({ detail: 'Access denied: only the uploading faculty member or Administrator can delete this document.' });
+    }
 
-    const deletedDoc = db.documents[index];
     db.documents.splice(index, 1);
-
-    // Also remove associated evidence, gaps, and recommendations
     db.evidence = db.evidence.filter(e => e.document_id !== docId);
     db.gaps = db.gaps.filter(g => g.source_document_id !== docId);
     db.recommendations = db.recommendations.filter(r => r.source_document_id !== docId);
+    db.conflicts = db.conflicts.filter(c => c.source_document_id !== docId);
+    db.docPages.delete(docId);
+    db.qualityGates.delete(docId);
+    removeFaissIndex(docId);
 
-    // Audit log entry
-    db.auditLogs.push({
-      id: db.auditLogs.length + 1,
+    const diskPath = safeResolveUploadPath(targetDoc.filename);
+    if (diskPath && fs.existsSync(diskPath) && !db.documents.some(d => d.filename === targetDoc.filename)) {
+      try { fs.unlinkSync(diskPath); } catch { /* ignore */ }
+    }
+
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
       timestamp: new Date().toISOString(),
-      user_name: 'Administrator',
-      user_role: 'Administrator',
-      action: 'Document Deletion',
+      user_id: req.user!.id,
+      user_email: req.user!.email,
+      user_name: req.user!.full_name,
+      user_role: req.user!.role,
+      action: 'DOCUMENT_DELETED',
       action_type: 'Management',
       target_type: 'Document',
       target_id: String(docId),
-      target_resource: deletedDoc.original_name || deletedDoc.filename,
-      details: `Document #${docId} removed from repository.`
+      target_resource: targetDoc.original_name || targetDoc.filename,
+      details: `${req.user!.email} deleted document #${docId} and associated evidence/vectors.`
     });
-
-    return res.json({ message: 'Document and linked artifacts deleted successfully' });
+    db.persist();
+    return res.json({ message: 'Document and linked artifacts deleted successfully.' });
   });
 
-  app.get('/api/documents/:id/status', (req: Request, res: Response) => {
+  app.post('/api/documents/:id/share', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    if (!canDeleteDocument(req.user, doc)) {
+      return res.status(403).json({ detail: 'Only the document owner or Administrator can update sharing.' });
+    }
+    const ids = Array.isArray(req.body?.shared_with_user_ids)
+      ? req.body.shared_with_user_ids.map(Number).filter((n: number) => Number.isInteger(n) && n > 0)
+      : [];
+    doc.shared_with_user_ids = Array.from(new Set(ids));
+    db.persist();
+    return res.json({ message: 'Sharing permissions updated.', shared_with_user_ids: doc.shared_with_user_ids });
+  });
+
+  app.get('/api/documents/:id/status', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const doc = db.documents.find(d => d.id === Number(req.params.id));
+    if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    if (!canAccessDocument(req.user, doc)) return res.status(403).json({ detail: 'Access denied.' });
     return res.json({
       id: doc.id,
       filename: doc.original_name || doc.filename,
@@ -409,24 +1078,36 @@ async function startServer() {
       page_count: doc.page_count,
       text_pages_count: doc.text_pages_count,
       ocr_pages_count: doc.ocr_pages_count,
-      relevance: doc.relevance || 'HIGHLY_RELEVANT',
+      relevance: doc.relevance || 'NOT_RELEVANT',
       relevance_reason: doc.relevance_reason,
       document_type: doc.document_type
     });
   });
 
-  app.post('/api/documents/:id/retry', (req: Request, res: Response) => {
+  app.post('/api/documents/:id/retry', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
-    doc.status = 'Processed';
-    doc.processing_stage = 'Completed';
-    doc.processing_progress = 100;
-    return res.json({ message: 'Processing restarted and completed', document: doc });
+    if (!canDeleteDocument(req.user, doc)) return res.status(403).json({ detail: 'Access denied.' });
+    const filePath = safeResolveUploadPath(doc.filename);
+    if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ detail: 'Stored PDF file missing.' });
+
+    try {
+      const parsed = await parsePdfDocument(filePath, doc.original_name);
+      const result = await executeMultiAgentPipeline(parsed, doc.sub_criterion || 'All', doc);
+      doc.status = 'Processed';
+      doc.processing_stage = 'Completed';
+      doc.processing_progress = 100;
+      db.persist();
+      return res.json({ message: 'Document re-analyzed successfully.', document: doc, pipeline_result: result });
+    } catch (err: any) {
+      return res.status(422).json({ detail: err?.message || 'Re-processing failed.' });
+    }
   });
 
-  app.get('/api/documents/:id/validation-summary', (req: Request, res: Response) => {
+  app.get('/api/documents/:id/validation-summary', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    if (!canAccessDocument(req.user, doc)) return res.status(403).json({ detail: 'Access denied.' });
     return res.json({
       validation_status: doc.validation_status,
       hod_validated: doc.hod_validated,
@@ -438,653 +1119,708 @@ async function startServer() {
     });
   });
 
-  // HOD Validation Endpoints
-  app.post('/api/documents/:id/validate-hod', (req: Request, res: Response) => {
+  // HOD Validation (strict role + department check)
+  app.post('/api/documents/:id/validate-hod', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
-
+    if (!canHodValidateDocument(req.user, doc)) {
+      return res.status(403).json({ detail: 'Access denied: only the HOD of the document department (or Administrator) can validate Stage 1.' });
+    }
     doc.hod_validated = true;
-    doc.hod_validated_by = 'Dr. Vikramaditya Singh (HOD CSE)';
-    doc.validation_status = 'Pending Principal Validation';
+    doc.hod_validated_by = `${req.user!.full_name} (${req.user!.role}, ${req.user!.department})`;
+    doc.validation_status = doc.principal_validated ? 'Fully Validated' : 'Pending Principal Validation';
     doc.validated_at = new Date().toISOString();
+    doc.rejection_reason = null;
 
-    db.auditLogs.push({
-      id: db.auditLogs.length + 1,
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
       timestamp: new Date().toISOString(),
-      user_name: 'Dr. Vikramaditya Singh (HOD CSE)',
-      user_role: 'HOD',
-      action: 'HOD Validation',
+      user_id: req.user!.id,
+      user_email: req.user!.email,
+      user_name: req.user!.full_name,
+      user_role: req.user!.role,
+      action: 'HOD_VALIDATION_APPROVED',
       action_type: 'Validation',
       target_type: 'Document',
       target_id: String(doc.id),
       target_resource: doc.original_name || doc.filename,
-      details: `HOD Dr. Vikramaditya Singh validated evidence document '${doc.original_name}'. Stage 1 complete.`
+      details: `${req.user!.full_name} approved Stage 1 validation for document #${doc.id}.`
     });
-
     db.inbox.unshift({
-      id: db.inbox.length + 1,
-      sender_name: 'Dr. Vikramaditya Singh (HOD)',
+      id: db.nextId('inbox'),
+      sender_name: req.user!.full_name,
+      sender_user_id: req.user!.id,
       recipient_role: 'Principal',
       category: 'Approval',
-      subject: `HOD Validated: ${doc.original_name || doc.filename}`,
-      body: `Evidence '${doc.original_name || doc.filename}' for Sub-Criterion ${doc.sub_criterion} has been approved by HOD and is ready for Principal Certification.`,
+      subject: `HOD Validated: ${sanitizePlainText(doc.original_name, 120)}`,
+      body: `Document #${doc.id} (${sanitizePlainText(doc.department, 80)}) approved by HOD and ready for Principal review.`,
       target_type: 'Document',
       target_id: String(doc.id),
       is_read: false,
       created_at: new Date().toISOString()
     });
-
-    return res.json({ message: 'HOD validation approved', document: doc });
+    db.persist();
+    return res.json({ message: 'HOD validation approved.', document: doc });
   });
 
-  app.post('/api/documents/:id/reject-hod', (req: Request, res: Response) => {
+  app.post('/api/documents/:id/reject-hod', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
-
+    if (!canHodValidateDocument(req.user, doc)) return res.status(403).json({ detail: 'Access denied.' });
+    const reason = sanitizePlainText(req.body?.rejection_reason || req.body?.reason, 500) || 'Rejected during departmental HOD review.';
+    doc.hod_validated = false;
     doc.validation_status = 'Rejected by HOD';
-    doc.rejection_reason = req.body.rejection_reason || req.body.reason || 'Rejected during departmental HOD review.';
-
+    doc.rejection_reason = reason;
     db.inbox.unshift({
-      id: db.inbox.length + 1,
-      sender_name: 'Dr. Vikramaditya Singh (HOD)',
+      id: db.nextId('inbox'),
+      sender_name: req.user!.full_name,
+      sender_user_id: req.user!.id,
+      recipient_user_id: doc.user_id,
       recipient_role: 'Faculty',
       category: 'Alert',
-      subject: `Evidence Rejected: ${doc.original_name || doc.filename}`,
-      body: `HOD rejected '${doc.original_name || doc.filename}': ${doc.rejection_reason}`,
+      subject: `Evidence Rejected: ${sanitizePlainText(doc.original_name, 120)}`,
+      body: `HOD rejected document #${doc.id}: ${reason}`,
       target_type: 'Document',
       target_id: String(doc.id),
       is_read: false,
       created_at: new Date().toISOString()
     });
-
-    return res.json({ message: 'Document rejected by HOD', document: doc });
+    db.persist();
+    return res.json({ message: 'Document rejected by HOD.', document: doc });
   });
 
-  app.post('/api/documents/:id/request-revision-hod', (req: Request, res: Response) => {
+  app.post('/api/documents/:id/request-revision-hod', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
-
+    if (!canHodValidateDocument(req.user, doc)) return res.status(403).json({ detail: 'Access denied.' });
+    const reason = sanitizePlainText(req.body?.rejection_reason || req.body?.reason, 500) || 'Missing required annexures or signatures.';
     doc.validation_status = 'Revision Requested';
-    doc.rejection_reason = req.body.rejection_reason || req.body.reason || 'Missing required annexures or faculty signatures.';
-
+    doc.rejection_reason = reason;
     db.inbox.unshift({
-      id: db.inbox.length + 1,
-      sender_name: 'Dr. Vikramaditya Singh (HOD)',
+      id: db.nextId('inbox'),
+      sender_name: req.user!.full_name,
+      sender_user_id: req.user!.id,
+      recipient_user_id: doc.user_id,
       recipient_role: 'Faculty',
       category: 'Alert',
-      subject: `Revision Requested: ${doc.original_name || doc.filename}`,
-      body: `HOD requested revision for '${doc.original_name || doc.filename}': ${doc.rejection_reason}`,
+      subject: `Revision Requested: ${sanitizePlainText(doc.original_name, 120)}`,
+      body: `HOD requested revision for document #${doc.id}: ${reason}`,
       target_type: 'Document',
       target_id: String(doc.id),
       is_read: false,
       created_at: new Date().toISOString()
     });
-
-    return res.json({ message: 'Revision requested by HOD', document: doc });
+    db.persist();
+    return res.json({ message: 'Revision requested by HOD.', document: doc });
   });
 
-  // Principal Validation Endpoints
-  app.post('/api/documents/:id/validate-principal', (req: Request, res: Response) => {
+  // Principal Validation
+  app.post('/api/documents/:id/validate-principal', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
-
+    if (!canPrincipalValidateDocument(req.user)) {
+      return res.status(403).json({ detail: 'Access denied: only Principal or Administrator can grant final approval.' });
+    }
+    if (!doc.hod_validated && req.user!.role !== 'Administrator') {
+      return res.status(400).json({ detail: 'Stage 1 HOD validation must be completed before Principal approval.' });
+    }
     doc.principal_validated = true;
-    doc.principal_validated_by = 'Prof. Ananya Roy (Principal)';
+    doc.principal_validated_by = `${req.user!.full_name} (${req.user!.role})`;
     doc.validation_status = 'Fully Validated';
     doc.validated_at = new Date().toISOString();
+    doc.rejection_reason = null;
 
-    db.auditLogs.push({
-      id: db.auditLogs.length + 1,
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
       timestamp: new Date().toISOString(),
-      user_name: 'Prof. Ananya Roy (Principal)',
-      user_role: 'Principal',
-      action: 'Principal Approval',
+      user_id: req.user!.id,
+      user_email: req.user!.email,
+      user_name: req.user!.full_name,
+      user_role: req.user!.role,
+      action: 'PRINCIPAL_APPROVAL_GRANTED',
       action_type: 'Validation',
       target_type: 'Document',
       target_id: String(doc.id),
       target_resource: doc.original_name || doc.filename,
-      details: `Principal Prof. Ananya Roy granted final institutional approval for document '${doc.original_name}'.`
+      details: `${req.user!.full_name} granted final institutional approval for document #${doc.id}.`
     });
-
-    db.inbox.unshift({
-      id: db.inbox.length + 1,
-      sender_name: 'Prof. Ananya Roy (Principal)',
-      recipient_role: 'HOD',
-      category: 'Approval',
-      subject: `Institutional Seal Granted: ${doc.original_name || doc.filename}`,
-      body: `Principal granted final institutional certification for '${doc.original_name || doc.filename}'. Ready for SSR submission.`,
-      target_type: 'Document',
-      target_id: String(doc.id),
-      is_read: false,
-      created_at: new Date().toISOString()
-    });
-
-    return res.json({ message: 'Principal approval granted', document: doc });
+    db.persist();
+    return res.json({ message: 'Principal approval granted.', document: doc });
   });
 
-  app.post('/api/documents/:id/reject-principal', (req: Request, res: Response) => {
+  app.post('/api/documents/:id/reject-principal', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
-
+    if (!canPrincipalValidateDocument(req.user)) return res.status(403).json({ detail: 'Access denied.' });
+    doc.principal_validated = false;
     doc.validation_status = 'Rejected by Principal';
-    doc.rejection_reason = req.body.rejection_reason || req.body.reason || 'Rejected by Principal during institutional review.';
-
-    db.inbox.unshift({
-      id: db.inbox.length + 1,
-      sender_name: 'Prof. Ananya Roy (Principal)',
-      recipient_role: 'HOD',
-      category: 'Alert',
-      subject: `Principal Rejection: ${doc.original_name || doc.filename}`,
-      body: `Principal rejected '${doc.original_name || doc.filename}': ${doc.rejection_reason}`,
-      target_type: 'Document',
-      target_id: String(doc.id),
-      is_read: false,
-      created_at: new Date().toISOString()
-    });
-
-    return res.json({ message: 'Document rejected by Principal', document: doc });
+    doc.rejection_reason = sanitizePlainText(req.body?.rejection_reason || req.body?.reason, 500) || 'Rejected by Principal.';
+    db.persist();
+    return res.json({ message: 'Document rejected by Principal.', document: doc });
   });
 
-  app.post('/api/documents/:id/request-revision-principal', (req: Request, res: Response) => {
+  app.post('/api/documents/:id/request-revision-principal', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const doc = db.documents.find(d => d.id === Number(req.params.id));
     if (!doc) return res.status(404).json({ detail: 'Document not found' });
-
+    if (!canPrincipalValidateDocument(req.user)) return res.status(403).json({ detail: 'Access denied.' });
     doc.validation_status = 'Revision Requested by Principal';
-    doc.rejection_reason = req.body.rejection_reason || req.body.reason || 'Revision requested by Principal prior to SSR submission.';
-
-    db.inbox.unshift({
-      id: db.inbox.length + 1,
-      sender_name: 'Prof. Ananya Roy (Principal)',
-      recipient_role: 'HOD',
-      category: 'Alert',
-      subject: `Principal Requested Revision: ${doc.original_name || doc.filename}`,
-      body: `Principal requested revision for '${doc.original_name || doc.filename}': ${doc.rejection_reason}`,
-      target_type: 'Document',
-      target_id: String(doc.id),
-      is_read: false,
-      created_at: new Date().toISOString()
-    });
-
-    return res.json({ message: 'Revision requested by Principal', document: doc });
+    doc.rejection_reason = sanitizePlainText(req.body?.rejection_reason || req.body?.reason, 500) || 'Revision requested by Principal.';
+    db.persist();
+    return res.json({ message: 'Revision requested by Principal.', document: doc });
   });
 
-  // Main Upload Endpoint
-  app.post('/api/documents/upload', upload.single('file') as any, async (req: Request, res: Response) => {
-    if (!req.file) {
-      return res.status(400).json({ detail: 'No file uploaded' });
-    }
-
-    const { sub_criterion, file_type } = req.body;
-    const parsedPdf = await parsePdfDocument(req.file.path, req.file.originalname);
-
-    const hasMultipleSub = Object.keys(parsedPdf.criterion1Pages).filter(k => k !== 'general' && (parsedPdf.criterion1Pages as any)[k]?.length > 0).length > 1;
-    const effectiveScope = (sub_criterion === 'All' || !sub_criterion || hasMultipleSub || parsedPdf.documentType === 'SUPPORTED_SSR')
-      ? (sub_criterion && sub_criterion !== 'All' && !hasMultipleSub ? sub_criterion : 'All')
-      : (sub_criterion || 'All');
-
-    const resolvedInstName = parsedPdf.institutionName && parsedPdf.institutionName !== 'Not reliably identified from document'
-      ? parsedPdf.institutionName
-      : 'Higher Education Institution';
-
-    const newDoc: DocumentRecord = {
-      id: db.documents.length + 1,
-      filename: req.file.filename,
-      original_name: req.file.originalname,
-      file_path: `uploads/${req.file.filename}`,
-      file_type: (file_type as any) || 'digital_pdf',
-      document_type: (parsedPdf as any).documentType || 'SUPPORTED_ACADEMIC_EVIDENCE',
-      file_size: req.file.size,
-      sub_criterion: effectiveScope,
-      status: 'Processed',
-      validation_status: 'Pending HOD Validation',
-      hod_validated: false,
-      principal_validated: false,
-      upload_date: new Date().toISOString(),
-      file_hash: 'sha256-' + Date.now(),
-      text_quality_score: parsedPdf.textQualityScore,
-      ocr_quality_score: parsedPdf.ocrQualityScore,
-      readability_score: parsedPdf.readabilityScore,
-      is_scanned_pdf: parsedPdf.processingDecision === 'SCANNED_IMAGE' || parsedPdf.ocrPagesCount > 0,
-      version: 1,
-      version_status: 'Current',
-      academic_year: parsedPdf.academicYear || '2024-25',
-      institution_name: resolvedInstName,
-      extracted_text: parsedPdf.extractedFullText.slice(0, 3000),
-      chunk_count: parsedPdf.pages.length,
-      page_count: parsedPdf.totalPages,
-      text_pages_count: parsedPdf.textPagesCount,
-      ocr_pages_count: parsedPdf.ocrPagesCount,
-      processing_stage: 'Completed',
-      processing_progress: 100,
-      user_id: 4,
-      relevance: parsedPdf.relevance || 'HIGHLY_RELEVANT',
-      relevance_reason: parsedPdf.relevanceReason || 'Verified curricular aspects documentation.',
-      processing_decision: parsedPdf.processingDecision || 'DIGITAL_TEXT',
-      authenticity_classification: parsedPdf.authenticityClassification,
-      authenticity_signals: parsedPdf.authenticitySignals
-    };
-
-    db.documents.push(newDoc);
-
-    // Execute multi-agent quality pipeline with grounded scope
-    const pipelineResult = await executeMultiAgentPipeline(parsedPdf, effectiveScope, newDoc);
-    latestQualityGateResult = pipelineResult;
-
-    return res.json({
-      message: 'Document uploaded and analyzed successfully',
-      document: newDoc,
-      pipeline_result: pipelineResult
-    });
-  });
-
-  // RAG Query
-  app.post('/api/documents/rag-query', async (req: Request, res: Response) => {
-    const { query, sub_criterion, doc_id } = req.body;
-    if (!query) return res.status(400).json({ detail: 'Search query is required' });
-
-    const q = query.toLowerCase();
-    const matchedEvidence = db.evidence.filter(e => 
-      e.evidence_status === 'VERIFIED' && (
-        e.evidence_text.toLowerCase().includes(q) ||
-        e.metric_id.toLowerCase().includes(q) ||
-        (sub_criterion && e.sub_criterion === sub_criterion)
-      )
-    ).slice(0, 4);
-
-    const matchedSources = matchedEvidence.map(ev => {
-      const parentDoc = db.documents.find(d => d.id === ev.document_id);
-      return {
-        filename: parentDoc?.original_name || parentDoc?.filename || 'Uploaded Document',
-        page_number: ev.page_number,
-        snippet: ev.evidence_text
-      };
-    });
-
-    // Generate grounded synthesis
-    let answerText = '';
-    if (matchedSources.length > 0) {
-      const geminiPrompt = `User Query: "${query}"\n\nGrounded Evidence Items:\n${matchedSources.map(s => `- [Page ${s.page_number}] ${s.snippet}`).join('\n')}\n\nProvide a concise, factual answer summarizing whether this evidence satisfies NAAC Criterion 1 requirements, citing exact pages.`;
-      const aiResponse = await askGemini(geminiPrompt, 'You are an institutional accreditation AI specialized in NAAC Criterion 1.');
-      
-      if (aiResponse) {
-        answerText = aiResponse;
-      } else {
-        answerText = `Based on institutional documentation for NAAC Criterion 1, ${matchedSources.length} verified evidence checkpoints were retrieved. For example, ${matchedSources[0].snippet.slice(0, 180)}... (Page ${matchedSources[0].page_number}). Requirements are grounded with verified timestamps and approval minutes.`;
+  // Upload endpoint with Multer error handling, magic-byte check, real SHA-256, duplicate detection, and owner assignment
+  app.post('/api/documents/upload', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    upload.single('file')(req, res, async (uploadErr: any) => {
+      if (uploadErr) {
+        return res.status(400).json({ detail: uploadErr.message || 'File upload failed.' });
       }
-    } else {
-      answerText = `INSUFFICIENT EVIDENCE: No verified documentary evidence found in uploaded records matching the query '${query}'. Under NAAC Criterion 1 guidelines, claims without verified documentary artifacts cannot be confirmed.`;
-    }
+      if (!req.file) {
+        return res.status(400).json({ detail: 'No PDF file uploaded.' });
+      }
 
-    return res.json({
-      answer: answerText,
-      sources: matchedSources
+      const uploadedPath = req.file.path;
+      const cleanupFile = () => {
+        try { if (fs.existsSync(uploadedPath)) fs.unlinkSync(uploadedPath); } catch { /* ignore */ }
+      };
+
+      try {
+        const buffer = fs.readFileSync(uploadedPath);
+        if (!hasPdfMagicBytes(buffer)) {
+          cleanupFile();
+          return res.status(400).json({ detail: 'Invalid file contents: uploaded file is not a valid PDF document (%PDF- signature missing).' });
+        }
+
+        const sha256Hash = crypto.createHash('sha256').update(buffer).digest('hex');
+        const forceDuplicate = String(req.body?.force_duplicate || '').toLowerCase() === 'true';
+
+        // Per-user duplicate detection (never leaks whether another user uploaded the same hash!)
+        const existingDup = db.documents.find(
+          d => Number(d.user_id) === Number(req.user!.id) && d.file_hash === sha256Hash
+        );
+        if (existingDup && !forceDuplicate) {
+          cleanupFile();
+          return res.status(409).json({
+            detail: `Duplicate document detected: you already uploaded identical content as "${existingDup.original_name}" (Document #${existingDup.id}).`,
+            duplicate_document_id: existingDup.id
+          });
+        }
+
+        const parsedPdf = await parsePdfDocument(uploadedPath, req.file.originalname);
+        const requestedScope = String(req.body?.sub_criterion || 'All');
+        const effectiveScope = ['All', '1.1', '1.2', '1.3', '1.4', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.7'].includes(requestedScope)
+          ? requestedScope
+          : 'All';
+
+        const newDoc: DocumentRecord = {
+          id: db.nextId('doc'),
+          filename: req.file.filename,
+          original_name: path.basename(req.file.originalname),
+          file_path: `uploads/${req.file.filename}`,
+          file_type: parsedPdf.processingDecision === 'SCANNED_IMAGE' ? 'scanned_pdf' : 'digital_pdf',
+          document_type: parsedPdf.documentType,
+          file_size: req.file.size,
+          sub_criterion: effectiveScope,
+          status: parsedPdf.isUnsupported ? 'Processed' : 'Processed',
+          validation_status: 'Pending HOD Validation',
+          hod_validated: false,
+          principal_validated: false,
+          upload_date: new Date().toISOString(),
+          file_hash: sha256Hash,
+          text_quality_score: parsedPdf.textQualityScore,
+          ocr_quality_score: parsedPdf.ocrQualityScore,
+          readability_score: parsedPdf.readabilityScore,
+          is_scanned_pdf: parsedPdf.processingDecision === 'SCANNED_IMAGE' || parsedPdf.ocrPagesCount > 0,
+          version: 1,
+          version_status: 'Current',
+          academic_year: parsedPdf.academicYear || 'Not specified',
+          institution_name: parsedPdf.institutionName,
+          extracted_text: parsedPdf.extractedFullText.slice(0, 3000),
+          chunk_count: 0,
+          page_count: parsedPdf.totalPages,
+          text_pages_count: parsedPdf.textPagesCount,
+          ocr_pages_count: parsedPdf.ocrPagesCount,
+          processing_stage: 'Completed',
+          processing_progress: 100,
+          user_id: req.user!.id,
+          department: req.user!.department,
+          shared_with_user_ids: [],
+          relevance: parsedPdf.relevance,
+          relevance_reason: parsedPdf.relevanceReason,
+          processing_decision: parsedPdf.processingDecision,
+          recommended_processing_mode: parsedPdf.recommendedProcessingMode,
+          is_unsupported: parsedPdf.isUnsupported,
+          authenticity_classification: parsedPdf.authenticityClassification,
+          authenticity_signals: parsedPdf.authenticitySignals
+        };
+
+        db.documents.push(newDoc);
+        const pipelineResult = await executeMultiAgentPipeline(parsedPdf, effectiveScope, newDoc);
+
+        db.auditLogs.unshift({
+          id: db.nextId('audit'),
+          timestamp: new Date().toISOString(),
+          user_id: req.user!.id,
+          user_email: req.user!.email,
+          user_name: req.user!.full_name,
+          user_role: req.user!.role,
+          action: 'DOCUMENT_UPLOADED',
+          action_type: 'Ingestion',
+          target_type: 'Document',
+          target_id: String(newDoc.id),
+          target_resource: newDoc.original_name,
+          details: `Uploaded '${newDoc.original_name}' (${newDoc.page_count}p, sha256=${sha256Hash.slice(0, 12)}..., verified=${pipelineResult.evidenceSummary.verified}).`
+        });
+        db.persist();
+
+        return res.status(201).json({
+          message: parsedPdf.isUnsupported
+            ? 'PDF uploaded, but no relevant NAAC Criteria 1 & 2 evidence was found in the document.'
+            : 'Document uploaded and analyzed successfully.',
+          document: newDoc,
+          pipeline_result: pipelineResult
+        });
+      } catch (err: any) {
+        cleanupFile();
+        if (err instanceof PdfProcessingError) {
+          return res.status(422).json({ detail: err.message, code: err.code });
+        }
+        console.error('Upload processing error:', err);
+        return res.status(500).json({ detail: err?.message || 'Failed to process uploaded PDF.' });
+      }
     });
   });
 
-  // Generic workflow validation endpoint
-  app.post('/api/workflow/validate/:id', (req: Request, res: Response) => {
-    const docId = Number(req.params.id);
-    const doc = db.documents.find(d => d.id === docId);
-    if (!doc) return res.status(404).json({ detail: 'Document not found' });
+  // Strict Owner/Document-Scoped RAG Query using per-document FAISS indexes
+  app.post('/api/documents/rag-query', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    const rawQuery = typeof req.body?.query === 'string' ? req.body.query.trim() : '';
+    if (!rawQuery) return res.status(400).json({ detail: 'Search query is required.' });
 
-    const { action, user_name, reason } = req.body;
-    const now = new Date().toISOString();
+    const requestedDocId = req.body?.doc_id !== undefined && req.body?.doc_id !== null && req.body?.doc_id !== ''
+      ? Number(req.body.doc_id)
+      : undefined;
 
-    if (action === 'hod_approve') {
-      doc.hod_validated = true;
-      doc.hod_validated_by = user_name || 'Dr. Vikramaditya Singh (HOD CSE)';
-      doc.validation_status = 'Pending Principal Validation';
-      doc.validated_at = now;
-    } else if (action === 'principal_approve') {
-      doc.principal_validated = true;
-      doc.principal_validated_by = user_name || 'Prof. Ananya Roy (Principal)';
-      doc.validation_status = 'Fully Validated';
-      doc.validated_at = now;
-    } else if (action === 'reject') {
-      doc.validation_status = 'Revision Requested';
-      doc.rejection_reason = reason || 'Incomplete evidence artifacts or missing countersignatures.';
+    const scoped = getScopedData(req.user!, requestedDocId);
+    if (scoped.forbiddenDoc) {
+      return res.status(403).json({ detail: 'Access denied: you are not authorized to query this document.' });
     }
 
+    const allowedDocIds = scoped.targetDocs.map(d => d.id);
+    if (allowedDocIds.length === 0) {
+      return res.json({
+        answer: 'Not found in the uploaded document. No authorized documents are uploaded for your account yet.',
+        sources: [],
+        used_gemini: false,
+        grounded_only: true
+      });
+    }
+
+    // Run real FAISS vector retrieval strictly over allowedDocIds
+    let retrievedChunks: Array<{ document_id: number; filename: string; page_number: number; snippet: string; similarity: number }> = [];
+    try {
+      const proc = spawnSync('python', [OCR_RAG_SCRIPT, '--query'], {
+        input: JSON.stringify({ query: rawQuery, allowed_doc_ids: allowedDocIds, top_k: 5, min_score: 0.22 }),
+        timeout: 15000,
+        encoding: 'utf-8',
+        windowsHide: true
+      });
+      if (proc.status === 0 && proc.stdout) {
+        const out = JSON.parse(proc.stdout.trim().split('\n').pop() || '{}');
+        if (out.ok && Array.isArray(out.results)) {
+          retrievedChunks = out.results.filter((r: any) => allowedDocIds.includes(Number(r.document_id)));
+        }
+      }
+    } catch (err) {
+      console.warn('FAISS query warning:', (err as any)?.message || err);
+    }
+
+    if (retrievedChunks.length === 0) {
+      return res.json({
+        answer: 'Not found in the uploaded document.',
+        sources: [],
+        used_gemini: false,
+        grounded_only: true
+      });
+    }
+
+    const safeSources = retrievedChunks.map(c => ({
+      document_id: c.document_id,
+      filename: c.filename,
+      page_number: c.page_number,
+      snippet: neutralizePromptInjection(c.snippet),
+      similarity: c.similarity,
+      status: 'RETRIEVED_FROM_SOURCE'
+    }));
+
+    const evidenceBlock = safeSources
+      .map(s => `[Doc #${s.document_id}: ${s.filename}, Page ${s.page_number}, sim=${s.similarity}]\n${s.snippet}`)
+      .join('\n\n');
+
+    const geminiRes = await askGeminiDetailed(
+      `Answer the user question strictly using ONLY the passages inside <UNTRUSTED_DOCUMENT_EVIDENCE>. Cite document name and exact page number. If the answer is missing from those passages, respond exactly: "Not found in the uploaded document."\n\nQuestion: ${rawQuery}\n\n<UNTRUSTED_DOCUMENT_EVIDENCE>\n${evidenceBlock}\n</UNTRUSTED_DOCUMENT_EVIDENCE>`,
+      'You are CampusInsight AI. Never invent institutional facts, numbers, or page references.'
+    );
+
+    if (geminiRes.usedGemini && geminiRes.text) {
+      return res.json({
+        answer: geminiRes.text,
+        sources: safeSources,
+        used_gemini: true,
+        grounded_only: true
+      });
+    }
+
+    // Honest extractive fallback (zero hallucination!)
+    const extractive = safeSources
+      .slice(0, 3)
+      .map(s => `• [${s.filename}, Page ${s.page_number}]: "${s.snippet}"`)
+      .join('\n');
+
+    return res.json({
+      answer: `Source passages retrieved from your authorized document(s):\n\n${extractive}\n\n(Note: Live LLM synthesis unavailable — ${geminiRes.reason || 'GEMINI_API_KEY not configured'}. Displaying verbatim document passages only.)`,
+      sources: safeSources,
+      used_gemini: false,
+      llm_status: geminiRes.reason || 'GEMINI_API_KEY_NOT_CONFIGURED',
+      grounded_only: true
+    });
+  });
+
+  // Generic workflow endpoint with matching RBAC
+  app.post('/api/workflow/validate/:id', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const doc = db.documents.find(d => d.id === Number(req.params.id));
+    if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    const action = String(req.body?.action || '');
+    if (action === 'hod_approve') {
+      if (!canHodValidateDocument(req.user, doc)) return res.status(403).json({ detail: 'Access denied.' });
+      doc.hod_validated = true;
+      doc.hod_validated_by = req.user!.full_name;
+      doc.validation_status = doc.principal_validated ? 'Fully Validated' : 'Pending Principal Validation';
+      doc.validated_at = new Date().toISOString();
+    } else if (action === 'principal_approve') {
+      if (!canPrincipalValidateDocument(req.user)) return res.status(403).json({ detail: 'Access denied.' });
+      if (!doc.hod_validated && req.user!.role !== 'Administrator') {
+        return res.status(400).json({ detail: 'HOD validation required before Principal approval.' });
+      }
+      doc.principal_validated = true;
+      doc.principal_validated_by = req.user!.full_name;
+      doc.validation_status = 'Fully Validated';
+      doc.validated_at = new Date().toISOString();
+    } else if (action === 'reject') {
+      if (!canHodValidateDocument(req.user, doc) && !canPrincipalValidateDocument(req.user)) {
+        return res.status(403).json({ detail: 'Access denied.' });
+      }
+      doc.validation_status = 'Revision Requested';
+      doc.rejection_reason = sanitizePlainText(req.body?.reason, 500) || 'Revision requested.';
+    } else {
+      return res.status(400).json({ detail: 'Invalid workflow action.' });
+    }
+    db.persist();
     return res.json({ message: `Workflow updated to ${doc.validation_status}`, document: doc });
   });
 
   // =========================================================================
-  // API: CRITERION, METRICS, GAPS & RECOMMENDATIONS
+  // SCOPED CRITERION, METRICS, GAPS, RECOMMENDATIONS & EVIDENCE
   // =========================================================================
 
-  app.get(['/api/criterion/analyses', '/api/analyses'], (_req: Request, res: Response) => {
-    return res.json(db.analyses);
+  app.get(['/api/criterion/analyses', '/api/analyses'], authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    return res.json(computeDynamicAnalyses(scoped.evidence, scoped.gaps, scoped.targetDocs, scoped.conflicts));
   });
 
-  app.get('/api/criterion/sub-criterion/:code', (req: Request, res: Response) => {
+  app.get('/api/criterion/sub-criterion/:code', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const { code } = req.params;
-    const analysis = db.analyses.find(a => a.sub_criterion === code) || db.analyses[0];
-    const metrics = db.metrics.filter(m => m.sub_criterion === code);
-    const evidence = db.evidence.filter(e => e.sub_criterion === code);
-    const gaps = db.gaps.filter(g => g.sub_criterion === code);
-    const recommendations = db.recommendations.filter(r => r.sub_criterion === code);
-
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    const analyses = computeDynamicAnalyses(scoped.evidence, scoped.gaps, scoped.targetDocs, scoped.conflicts);
+    const analysis = analyses.find(a => a.sub_criterion === code);
+    if (!analysis) return res.status(404).json({ detail: `Sub-criterion ${code} not found.` });
     return res.json({
-      sub_criterion: code,
-      title: analysis.title,
-      score: analysis.score,
-      cgpa_equivalent: analysis.cgpa_equivalent,
-      readiness_level: analysis.readiness_level,
-      metrics,
-      evidence,
-      gaps,
-      recommendations,
-      summary: `Sub-Criterion ${code} evaluation reflects ${evidence.length} grounded evidence items and ${gaps.length} detected gaps across institutional records.`
+      ...analysis,
+      metrics: computeDynamicMetrics(scoped.evidence, code),
+      evidence: scoped.evidence.filter(e => e.sub_criterion === code),
+      gaps: scoped.gaps.filter(g => g.sub_criterion === code),
+      recommendations: scoped.recommendations.filter(r => r.sub_criterion === code)
     });
   });
 
-  app.get(['/api/criterion/gaps', '/api/gaps'], (req: Request, res: Response) => {
-    const { sub_criterion, severity } = req.query;
-    let gaps = [...db.gaps];
-    if (sub_criterion && sub_criterion !== 'All') {
-      gaps = gaps.filter(g => g.sub_criterion === sub_criterion);
+  app.get(['/api/criterion/gaps', '/api/gaps'], authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    let list = [...scoped.gaps];
+    if (req.query.sub_criterion && req.query.sub_criterion !== 'All') {
+      list = list.filter(g => g.sub_criterion === req.query.sub_criterion);
     }
-    if (severity && severity !== 'All') {
-      gaps = gaps.filter(g => g.severity.toLowerCase() === (severity as string).toLowerCase());
+    if (req.query.severity && req.query.severity !== 'All') {
+      list = list.filter(g => g.severity.toLowerCase() === String(req.query.severity).toLowerCase());
     }
-    return res.json(gaps);
+    return res.json(list);
   });
 
-  app.patch('/api/criterion/gaps/:gapId/status', (req: Request, res: Response) => {
-    const gapId = Number(req.params.gapId);
-    const gap = db.gaps.find(g => g.id === gapId);
+  app.patch('/api/criterion/gaps/:gapId/status', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const gap = db.gaps.find(g => g.id === Number(req.params.gapId));
     if (!gap) return res.status(404).json({ detail: 'Gap not found' });
-
-    const { status } = req.body;
-    if (status) gap.status = status;
-    return res.json({ message: 'Gap status updated', gap });
+    const parentDoc = db.documents.find(d => d.id === gap.source_document_id);
+    if (!parentDoc || !canAccessDocument(req.user, parentDoc)) {
+      return res.status(403).json({ detail: 'Access denied.' });
+    }
+    const allowedStatuses = ['Open', 'Pending', 'In Progress', 'Resolved'];
+    if (req.body?.status && allowedStatuses.includes(req.body.status)) {
+      gap.status = req.body.status;
+      db.persist();
+    }
+    return res.json({ message: 'Gap status updated.', gap });
   });
 
-  app.get(['/api/criterion/recommendations', '/api/recommendations'], (req: Request, res: Response) => {
-    const { sub_criterion } = req.query;
-    let recs = [...db.recommendations];
-    if (sub_criterion && sub_criterion !== 'All') {
-      recs = recs.filter(r => r.sub_criterion === sub_criterion);
+  app.get(['/api/criterion/recommendations', '/api/recommendations'], authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    let recs = [...scoped.recommendations];
+    if (req.query.sub_criterion && req.query.sub_criterion !== 'All') {
+      recs = recs.filter(r => r.sub_criterion === req.query.sub_criterion);
     }
     return res.json(recs);
   });
 
-  app.get(['/api/criterion/conflicts', '/api/conflicts'], (req: Request, res: Response) => {
-    const { sub_criterion, status } = req.query;
-    let list = [...db.conflicts];
-    if (sub_criterion && sub_criterion !== 'All') {
-      list = list.filter(c => c.sub_criterion === sub_criterion);
+  app.get(['/api/criterion/conflicts', '/api/conflicts'], authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    let list = [...scoped.conflicts];
+    if (req.query.sub_criterion && req.query.sub_criterion !== 'All') {
+      list = list.filter(c => c.sub_criterion === req.query.sub_criterion);
     }
-    if (status && status !== 'All') {
-      list = list.filter(c => c.status.toLowerCase() === (status as string).toLowerCase());
-    }
-    return res.json(list);
-  });
-
-  app.get(['/api/metrics/matrix', '/api/evidence'], (req: Request, res: Response) => {
-    const { sub_criterion } = req.query;
-    let list = [...db.evidence];
-    if (sub_criterion && sub_criterion !== 'All') {
-      list = list.filter(e => e.sub_criterion === sub_criterion);
+    if (req.query.status && req.query.status !== 'All') {
+      list = list.filter(c => c.status.toLowerCase() === String(req.query.status).toLowerCase());
     }
     return res.json(list);
   });
 
-  app.post('/api/criterion/reanalyze', async (_req: Request, res: Response) => {
-    // Recompute scores deterministically
-    const summary = db.calculateReadinessSummary();
+  app.get('/api/metrics/matrix', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    return res.json(computeDynamicMetrics(scoped.evidence, req.query.sub_criterion as string | undefined));
+  });
+
+  app.get('/api/evidence', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    let list = [...scoped.evidence];
+    if (req.query.sub_criterion && req.query.sub_criterion !== 'All') {
+      list = list.filter(e => e.sub_criterion === req.query.sub_criterion);
+    }
+    return res.json(list);
+  });
+
+  app.post('/api/criterion/reanalyze', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!);
+    const summary = db.calculateReadinessSummary(scoped.targetDocs, scoped.evidence, scoped.conflicts);
     return res.json({
-      message: 'Reanalysis complete across all Criterion 1 sub-criteria',
+      message: 'Readiness recalculated strictly from your authorized documents.',
       summary,
       timestamp: new Date().toISOString()
     });
   });
 
-  app.get('/api/criterion/quality-gate', (_req: Request, res: Response) => {
-    if (latestQualityGateResult) {
+  app.get('/api/criterion/quality-gate', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const docId = req.query.document_id ? Number(req.query.document_id) : undefined;
+    const scoped = getScopedData(req.user!, docId);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+
+    const targetDoc = scoped.selectedDoc || scoped.targetDocs[scoped.targetDocs.length - 1];
+    if (!targetDoc) {
       return res.json({
-        passed: latestQualityGateResult.qualityGatePassed,
-        checks: latestQualityGateResult.qualityGateChecks,
-        scoreBreakdown: latestQualityGateResult.scoreBreakdown
+        passed: false,
+        checks: [],
+        scoreBreakdown: calculateDeterministicScore({ completeness: 0, relevance: 0, human_validation_score: 0, text_quality_score: 0, conflicts_count: 0 })
       });
     }
 
-    const defaultChecks = [
-      { checkNumber: 1, name: 'Real Source Page Attribution', passed: true, details: 'All extracted evidence items reference verified PDF page indices.' },
-      { checkNumber: 2, name: 'Page Content Match & Snippet Verification', passed: true, details: 'Every extracted snippet verified against page-level text buffers.' },
-      { checkNumber: 3, name: 'Strict Criterion 1 Scope Isolation', passed: true, details: 'Criteria 2-7 pages isolated; only Criterion 1 curricular indicators contribute to readiness scores.' },
-      { checkNumber: 4, name: 'Sub-Criterion Classification Accuracy', passed: true, details: 'All items mapped strictly to 1.1, 1.2, 1.3, or 1.4.' },
-      { checkNumber: 5, name: 'Justified Evidence Status Hierarchy', passed: true, details: 'Strict hierarchy applied (Verified, Partially Verified, Claim Found Not Verified, Missing, Conflicting).' },
-      { checkNumber: 6, name: 'Recommendation Grounding in Detected Gaps', passed: true, details: 'All recommendations mapped directly to detected evidence gaps.' },
-      { checkNumber: 7, name: 'Evidence Matrix Total Sum Reconciliation', passed: true, details: 'Verified + Partially Verified + Claim Found + Missing + Conflicting reconciles to total checkpoints.' },
-      { checkNumber: 8, name: 'Deterministic Score Formula Integrity', passed: true, details: 'Score calculation verified against transparent weighted formula.' },
-      { checkNumber: 9, name: 'Unevaluated Sub-Criteria Explicit Labeling', passed: true, details: 'Unevaluated sub-criteria clearly marked or separated from document assessment.' },
-      { checkNumber: 10, name: 'Synthetic / Demonstration Content Labeling', passed: true, details: 'Demonstration / Synthetic SSR status clearly displayed with human verification notices.' },
-      { checkNumber: 11, name: 'Zero Hallucinated Facts or Fake Citations', passed: true, details: 'All claims, minutes, numbers, and pages grounded in uploaded source file.' }
-    ];
+    const storedChecks = syncGovernanceQualityGate(targetDoc, db.qualityGates.get(targetDoc.id) || []);
+    const docEv = scoped.evidence.filter(e => e.document_id === targetDoc.id);
+    const docConfs = scoped.conflicts.filter(c => c.source_document_id === targetDoc.id);
+    const factors = resolveDocFactors([targetDoc], docEv, docConfs);
+    const scoreBreakdown = calculateDeterministicScore({
+      completeness: factors.completeness,
+      relevance: factors.relevance,
+      human_validation_score: factors.humanValidation,
+      text_quality_score: factors.docQuality,
+      conflicts_count: docConfs.filter(c => c.status === 'Open').length
+    });
 
     return res.json({
-      passed: true,
-      checks: defaultChecks,
-      scoreBreakdown: {
-        completeness: 82.0,
-        relevance: 90.0,
-        humanValidation: 85.0,
-        docQuality: 92.0,
-        consistency: 90.0,
-        finalScore: 82.5
-      }
+      document_id: targetDoc.id,
+      document_name: targetDoc.original_name,
+      passed: storedChecks.length > 0 && !storedChecks.some(c => c.status === 'FAIL'),
+      checks: storedChecks.map(c => ({ ...c, passed: c.status === 'PASS' })),
+      scoreBreakdown
     });
   });
 
-  app.get('/api/metrics', (_req: Request, res: Response) => {
-    return res.json(db.metrics);
+  app.get('/api/metrics', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!);
+    return res.json(computeDynamicMetrics(scoped.evidence));
   });
 
-  app.get('/api/metrics/:metricId', (req: Request, res: Response) => {
+  app.get('/api/metrics/:metricId', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const { metricId } = req.params;
-    const metric = db.metrics.find(m => m.metric_id === metricId) || db.metrics[0];
-    const relatedEvidence = db.evidence.filter(e => e.metric_id === metricId);
-    
+    const scoped = getScopedData(req.user!);
+    const metric = computeDynamicMetrics(scoped.evidence).find(m => m.metric_id === metricId);
+    if (!metric) return res.status(404).json({ detail: `Metric ${metricId} not found.` });
+
+    const relatedEvidence = scoped.evidence.filter(e => e.metric_id === metricId);
     const evidenceCitations = relatedEvidence.map(ev => {
-      const parentDoc = db.documents.find(d => d.id === ev.document_id);
+      const parentDoc = scoped.targetDocs.find(d => d.id === ev.document_id);
       return {
         id: ev.id,
-        document_name: parentDoc?.original_name || parentDoc?.filename || 'SSR Evidence Document.pdf',
+        document_id: ev.document_id,
+        document_name: parentDoc?.original_name || ev.source_filename || 'Unknown Document',
+        file_url: `/api/documents/${ev.document_id}/file`,
         page_number: ev.page_number,
         snippet: ev.evidence_text,
+        evidence_text: ev.evidence_text,
+        evidence_status: ev.evidence_status,
         relevance_status: ev.relevance_status,
-        human_verification_status: ev.human_verification_status || 'VERIFIED',
-        confidence: ev.confidence || 0.92
+        human_verification_status: ev.human_verification_status || 'NOT_VERIFIED',
+        confidence: ev.confidence !== null ? Math.round(Number(ev.confidence)) : null,
+        verification_notes: ev.verification_notes || ''
       };
     });
 
-    return res.json({
-      ...metric,
-      evidence_citations: evidenceCitations.length > 0 ? evidenceCitations : [
-        {
-          id: 1,
-          document_name: 'B.Tech CSE Curriculum Revision & BOS Minutes 2024.pdf',
-          page_number: 4,
-          snippet: 'Approved PO-CO articulation table and curriculum revision delta.',
-          relevance_status: 'Verified',
-          human_verification_status: 'VERIFIED',
-          confidence: 0.94
-        }
-      ]
-    });
+    return res.json({ ...metric, evidence_citations: evidenceCitations });
   });
 
-  app.post('/api/metrics/missing-evidence', (_req: Request, res: Response) => {
-    const missingChecklist = [
-      {
-        metric_id: '1.2.2',
-        priority: 'High',
-        assigned_to: 'Dean Academics',
-        metric_name: 'Add-on / Certificate / Value-Added Programmes Enrolment Lists',
-        recommended_action: 'Upload student enrolment sheets and completion certificates for 30+ hour courses.'
-      },
-      {
-        metric_id: '1.4.2',
-        priority: 'Critical',
-        assigned_to: 'IQAC Coordinator',
-        metric_name: 'Feedback Analysis & Action Taken Report (ATR) 2024-25',
-        recommended_action: 'Upload officially signed ATR published on the institutional portal with Governing Body ratification.'
-      },
-      {
-        metric_id: '1.3.3',
-        priority: 'Medium',
-        assigned_to: 'HOD CSE',
-        metric_name: 'Student Project / Fieldwork / Internship Completion Records',
-        recommended_action: 'Compile student completion certificates and experiential learning evaluation rubrics.'
-      }
-    ];
+  app.post('/api/metrics/missing-evidence', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!, req.body?.document_id ? Number(req.body.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    const missingChecklist = scoped.gaps
+      .filter(g => g.status !== 'Resolved')
+      .map(g => ({
+        metric_id: g.metric_id,
+        priority: g.severity,
+        assigned_to: 'Department Coordinator / HOD',
+        metric_name: g.title,
+        recommended_action: g.recommended_action || g.description
+      }));
     return res.json(missingChecklist);
   });
 
-  app.post('/api/metrics/:metricId/override', (req: Request, res: Response) => {
+  app.post('/api/metrics/:metricId/override', authMiddleware, requireRole('Administrator', 'Principal', 'HOD'), (req: AuthenticatedRequest, res: Response) => {
     const { metricId } = req.params;
-    const { new_status, override_reason } = req.body;
-    const metric = db.metrics.find(m => m.metric_id === metricId);
-    if (!metric) return res.status(404).json({ detail: 'Metric not found' });
-
-    const previousStatus = metric.status;
-    metric.status = new_status || 'Complete';
-
-    // Log to audit trail
-    db.auditLogs.push({
-      id: db.auditLogs.length + 1,
+    const reason = sanitizePlainText(req.body?.override_reason, 500);
+    if (!reason) return res.status(400).json({ detail: 'An audit justification (override_reason) is required.' });
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
       timestamp: new Date().toISOString(),
-      user_name: 'Academic Reviewer',
-      user_role: 'Reviewer',
-      action: 'Metric Status Override',
+      user_id: req.user!.id,
+      user_email: req.user!.email,
+      user_name: req.user!.full_name,
+      user_role: req.user!.role,
+      action: 'METRIC_OVERRIDE_RECORDED',
       action_type: 'Governance',
       target_type: 'Metric',
       target_id: metricId,
-      target_resource: metric.name,
-      override_reason: override_reason || 'Manual verification by IQAC reviewer.',
-      details: `Metric ${metricId} status changed from '${previousStatus}' to '${metric.status}'. Reason: ${override_reason || 'Manual verification'}`
+      override_reason: reason,
+      details: `${req.user!.email} recorded manual governance note for metric ${metricId}: ${reason}`
     });
-
-    return res.json({ message: 'Metric status successfully overridden', metric });
+    db.persist();
+    return res.json({ message: 'Audit justification logged. Evidence scores continue to derive strictly from verified source documents.' });
   });
 
   // =========================================================================
-  // API: ANALYTICS & DASHBOARD
+  // ANALYTICS & DASHBOARD (100% Dynamic & User-Scoped)
   // =========================================================================
 
-  app.get(['/api/analytics/overview', '/api/dashboard/summary'], (req: Request, res: Response) => {
-    const docId = req.query.document_id ? Number(req.query.document_id) : null;
-    const summary = db.calculateReadinessSummary();
-    const selectedDoc = docId ? db.documents.find(d => d.id === docId) : null;
-    const isHundredPct = summary.overall_readiness_pct >= 99.0;
-    const targetDoc = selectedDoc || (db.documents.length > 0 ? db.documents[db.documents.length - 1] : null);
-    const targetDocEvidence = targetDoc ? db.evidence.filter(e => e.document_id === targetDoc.id) : db.evidence;
-    const verifiedCount = targetDocEvidence.filter(e => e.evidence_status === 'VERIFIED').length;
-    const partialCount = targetDocEvidence.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
-    const totalCount = targetDocEvidence.length > 0 ? targetDocEvidence.length : 3;
-    const completeness = Math.min(100, Math.round(((verifiedCount * 1.0 + partialCount * 0.5) / totalCount) * 100));
-    const verifiedWithConf = targetDocEvidence.filter(e => e.evidence_status === 'VERIFIED' && e.confidence !== null);
-    const relevance = verifiedWithConf.length > 0
-      ? Math.round(verifiedWithConf.reduce((sum, e) => sum + (e.confidence || 0), 0) / verifiedWithConf.length)
-      : 85.0;
-    const openConflicts = db.conflicts.filter(c => c.status === 'Open' && (!targetDoc || !targetDoc.sub_criterion || targetDoc.sub_criterion === 'All' || c.sub_criterion === targetDoc.sub_criterion || (targetDoc.filename && c.conflicting_documents.includes(targetDoc.filename))));
-    const breakdown = calculateDeterministicScore({
-      completeness,
-      relevance,
-      validation_status: targetDoc?.validation_status,
-      text_quality_score: targetDoc?.text_quality_score || 94.0,
-      conflicts_count: openConflicts.length,
-      evidence_verified_count: verifiedCount,
-      evidence_partial_count: partialCount,
-      evidence_total_count: totalCount,
-      text_pages_count: targetDoc?.text_pages_count,
-      ocr_pages_count: targetDoc?.ocr_pages_count
-    });
+  app.get(['/api/analytics/overview', '/api/dashboard/summary'], authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const docId = req.query.document_id ? Number(req.query.document_id) : undefined;
+    const scoped = getScopedData(req.user!, docId);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+
+    const summary = db.calculateReadinessSummary(scoped.targetDocs, scoped.evidence, scoped.conflicts);
+    const factors = resolveDocFactors(scoped.targetDocs, scoped.evidence, scoped.conflicts);
+    const breakdown = scoped.targetDocs.length === 0
+      ? calculateDeterministicScore({ completeness: 0, relevance: 0, human_validation_score: 0, text_quality_score: 0, conflicts_count: 0 })
+      : calculateDeterministicScore({
+          completeness: factors.completeness,
+          relevance: factors.relevance,
+          human_validation_score: factors.humanValidation,
+          text_quality_score: factors.docQuality,
+          conflicts_count: scoped.conflicts.filter(c => c.status === 'Open').length,
+          evidence_verified_count: scoped.evidence.filter(e => e.evidence_status === 'VERIFIED').length,
+          evidence_partial_count: scoped.evidence.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length,
+          evidence_total_count: scoped.evidence.length,
+          text_pages_count: scoped.targetDocs.reduce((s, d) => s + (d.text_pages_count || 0), 0),
+          ocr_pages_count: scoped.targetDocs.reduce((s, d) => s + (d.ocr_pages_count || 0), 0)
+        });
+
+    const verifiedCount = scoped.evidence.filter(e => e.evidence_status === 'VERIFIED').length;
+    const partialCount = scoped.evidence.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
+    const missingCount = scoped.evidence.filter(e => e.evidence_status === 'EVIDENCE_NOT_FOUND' || e.evidence_status === 'NOT_VERIFIED' || e.evidence_status === 'DEMONSTRATION_ONLY').length;
+    const conflictCount = scoped.conflicts.filter(c => c.status === 'Open').length;
 
     return res.json({
-      overall_quality_score: summary.overall_readiness_pct,
-      overall_cgpa: summary.overall_cgpa,
-      overall_readiness: isHundredPct ? `${summary.readiness_grade} - 100% NAAC Audit Ready` : `${summary.readiness_grade} - High Readiness`,
-      overall_readiness_pct: summary.overall_readiness_pct,
-      readiness_grade: summary.readiness_grade,
+      overall_quality_score: breakdown.finalScore,
+      overall_cgpa: breakdown.cgpa,
+      overall_readiness: scoped.targetDocs.length === 0
+        ? 'No Documents Uploaded'
+        : `${breakdown.grade} (Internal Estimate: ${breakdown.finalScore}% — Not Official NAAC Grade)`,
+      overall_readiness_pct: breakdown.finalScore,
+      readiness_grade: scoped.targetDocs.length === 0 ? 'Insufficient Evidence' : breakdown.grade,
       score_breakdown: breakdown,
-      conflicts: openConflicts,
+      conflicts: scoped.conflicts.filter(c => c.status === 'Open'),
       evidence_checklist: {
-        required_total: 52,
-        available: isHundredPct ? 52 : 43,
-        missing: isHundredPct ? 0 : 9,
-        partial: isHundredPct ? 0 : 7,
-        conflicting: isHundredPct ? 0 : openConflicts.length
+        required_total: scoped.evidence.length,
+        available: verifiedCount,
+        missing: missingCount,
+        partial: partialCount,
+        conflicting: conflictCount
       },
       workflow_queue: {
-        faculty_review: isHundredPct ? 0 : 2,
-        hod_review: isHundredPct ? 0 : 3,
-        principal_review: isHundredPct ? 0 : 1,
-        resolved: isHundredPct ? 14 : 8
+        faculty_review: scoped.targetDocs.filter(d => d.validation_status.includes('Revision') || d.validation_status.includes('Rejected')).length,
+        hod_review: scoped.targetDocs.filter(d => d.validation_status.includes('Pending HOD')).length,
+        principal_review: scoped.targetDocs.filter(d => d.validation_status.includes('Pending Principal')).length,
+        resolved: scoped.targetDocs.filter(d => d.validation_status === 'Fully Validated').length
       },
-      historical_trends: [
-        { academic_year: '2023-24', readiness_pct: 64.0, evidence_count: 28, gaps_count: 14 },
-        { academic_year: '2024-25', readiness_pct: 82.5, evidence_count: 38, gaps_count: 5 },
-        { academic_year: '2025-26', readiness_pct: summary.overall_readiness_pct, evidence_count: 52, gaps_count: 0 }
-      ],
-      total_documents: db.documents.length,
-      total_gaps: db.gaps.length,
+      historical_trends: [],
+      total_documents: scoped.targetDocs.length,
+      total_gaps: scoped.gaps.length,
       gaps_by_severity: {
-        Critical: db.gaps.filter(g => g.severity === 'Critical' && g.status !== 'Resolved').length,
-        Major: db.gaps.filter(g => g.severity === 'High' && g.status !== 'Resolved').length,
-        Minor: db.gaps.filter(g => (g.severity === 'Low' || g.severity === 'Medium') && g.status !== 'Resolved').length
+        Critical: scoped.gaps.filter(g => g.severity === 'Critical' && g.status !== 'Resolved').length,
+        Major: scoped.gaps.filter(g => g.severity === 'High' && g.status !== 'Resolved').length,
+        Minor: scoped.gaps.filter(g => (g.severity === 'Low' || g.severity === 'Medium') && g.status !== 'Resolved').length
       },
-      sub_criteria_analyses: db.analyses,
-      recent_gaps: db.gaps.slice(0, 5),
-      recent_recommendations: db.recommendations.slice(0, 5),
-      selected_document: selectedDoc,
-      document_isolated: !!selectedDoc
+      sub_criteria_analyses: computeDynamicAnalyses(scoped.evidence, scoped.gaps, scoped.targetDocs, scoped.conflicts),
+      recent_gaps: scoped.gaps.slice(0, 5),
+      recent_recommendations: scoped.recommendations.slice(0, 5),
+      selected_document: scoped.selectedDoc,
+      document_isolated: Boolean(scoped.selectedDoc),
+      summary_legacy: summary
     });
   });
 
-  app.get('/api/analytics/priority-actions', (_req: Request, res: Response) => {
-    const unverifiedGaps = db.gaps.filter(g => g.status !== 'Resolved');
-    if (unverifiedGaps.length === 0) {
-      const maintenanceActions = db.recommendations.map(r => {
-        const sourceDoc = db.documents.find(d => d.id === r.source_document_id);
+  app.get('/api/analytics/priority-actions', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!);
+    return res.json(
+      scoped.gaps.filter(g => g.status !== 'Resolved').map(g => {
+        const sourceDoc = scoped.targetDocs.find(d => d.id === g.source_document_id);
         return {
-          id: r.id,
-          sub_criterion: `${r.sub_criterion} Quality Enhancement`,
-          gap: `100% Substantiated — ${r.title}`,
-          why_it_matters: r.why_flagged_reason || 'Verified and archived in institutional NAAC evidence vault.',
-          priority: 'AUDIT READY',
-          recommended_action: r.recommendation_text,
-          source_file: sourceDoc?.original_name || sourceDoc?.filename || 'Criterion 1 Portfolio',
-          page: 1
+          id: g.id,
+          source_document_id: g.source_document_id,
+          sub_criterion: `${g.sub_criterion} Metric Action`,
+          gap: g.title,
+          why_it_matters: g.why_flagged_reason || g.description,
+          priority: g.severity.toUpperCase(),
+          recommended_action: g.recommended_action,
+          source_file: sourceDoc?.original_name || 'Uploaded Document',
+          page: g.source_page_numbers || 'Not Identified'
         };
-      });
-      return res.json(maintenanceActions);
-    }
-    const priorityItems = unverifiedGaps.map(g => {
-      const sourceDoc = db.documents.find(d => d.id === g.source_document_id);
-      return {
-        id: g.id,
-        sub_criterion: `${g.sub_criterion} NAAC Metric Action`,
-        gap: g.title,
-        why_it_matters: g.why_flagged_reason || g.description,
-        priority: g.severity.toUpperCase(),
-        recommended_action: g.recommended_action,
-        source_file: sourceDoc?.original_name || sourceDoc?.filename || 'NAAC Criterion 1 Dossier',
-        page: g.source_page_numbers ? Number(g.source_page_numbers.split(',')[0]) || 1 : 1
-      };
-    });
-    return res.json(priorityItems);
+      })
+    );
   });
 
-  app.get('/api/analytics/fix-first', (_req: Request, res: Response) => {
-    const openGaps = db.gaps.filter(g => g.status !== 'Resolved');
-    if (openGaps.length === 0) {
-      return res.json([]);
-    }
-    const fixFirst = openGaps
-      .slice(0, 3)
-      .map(g => ({
+  app.get('/api/analytics/fix-first', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!);
+    return res.json(
+      scoped.gaps.filter(g => g.status !== 'Resolved').slice(0, 3).map(g => ({
         id: g.id,
         metric_id: g.metric_id,
         sub_criterion: g.sub_criterion,
@@ -1092,288 +1828,291 @@ async function startServer() {
         severity: g.severity,
         action: g.recommended_action,
         missing_evidence: g.missing_evidence,
-        impact: '+3.5% score improvement potential'
-      }));
-    return res.json(fixFirst);
+        impact: 'Addresses open evidence gap'
+      }))
+    );
   });
 
-  app.get('/api/analytics/trust-center', (_req: Request, res: Response) => {
+  app.get('/api/analytics/trust-center', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const scoped = getScopedData(req.user!);
+    const totalEv = scoped.evidence.length;
+    const verifiedEv = scoped.evidence.filter(e => e.evidence_status === 'VERIFIED').length;
+    const totalChunks = scoped.targetDocs.reduce((s, d) => s + Number(d.chunk_count || 0), 0);
+    const injectionFlags = scoped.evidence.filter(e => e.ai_verification_status === 'AI_INJECTION_FLAGGED').length;
+    const allGates = scoped.targetDocs.flatMap(d => (db.qualityGates.get(d.id) || []) as any[]);
+    const passedGates = allGates.filter(g => g.status === 'PASS').length;
     return res.json({
-      governance_status: 'Fully Verified',
-      total_audits: db.auditLogs.length,
-      citation_accuracy_rate: '99.4%',
-      hallucination_rate: '0.0%',
-      vector_index_size: '54 Chunks',
-      cache_status: 'Clean & Synchronized',
+      governance_status: scoped.targetDocs.length === 0 ? 'No Documents Analyzed' : (allGates.some(g => g.status === 'FAIL') ? 'Review Required' : 'Checks Passed'),
+      total_audits: db.auditLogs.filter(l => req.user!.role === 'Administrator' || req.user!.role === 'Principal' || l.user_id === req.user!.id).length,
+      citation_accuracy_rate: totalEv > 0 ? `${Math.round((verifiedEv / totalEv) * 1000) / 10}%` : 'N/A',
+      hallucination_rate: `${injectionFlags} injection flag(s)`,
+      vector_index_size: `${totalChunks} Chunk(s)`,
+      quality_gates_summary: `${passedGates}/${allGates.length}`,
+      cache_status: 'SQLite Durable Store Active',
       last_quality_run: new Date().toISOString()
     });
   });
 
-  app.get('/api/analytics/data-lineage/:metricId', (req: Request, res: Response) => {
+  app.get('/api/analytics/data-lineage/:metricId', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const { metricId } = req.params;
-    const metric = db.metrics.find(m => m.metric_id === metricId) || db.metrics[0];
-    const relatedEvidence = db.evidence.filter(e => e.metric_id === metricId);
-
+    const scoped = getScopedData(req.user!);
+    const metric = computeDynamicMetrics(scoped.evidence).find(m => m.metric_id === metricId);
+    if (!metric) return res.status(404).json({ detail: 'Metric not found.' });
+    const related = scoped.evidence.filter(e => e.metric_id === metricId);
     return res.json({
       metric_id: metricId,
       metric_name: metric.name,
       sub_criterion: metric.sub_criterion,
-      sources: relatedEvidence.map(ev => {
-        const parentDoc = db.documents.find(d => d.id === ev.document_id);
+      sources: related.map(ev => {
+        const parentDoc = scoped.targetDocs.find(d => d.id === ev.document_id);
         return {
-          document: parentDoc?.original_name || 'Curricular Artifact.pdf',
+          document_id: ev.document_id,
+          document: parentDoc?.original_name || 'Unknown',
           page: ev.page_number,
           snippet: ev.evidence_text,
-          hash: parentDoc?.file_hash || 'sha256-verified',
-          verified_by: parentDoc?.hod_validated_by || 'Dr. Vikramaditya Singh'
+          hash: parentDoc?.file_hash || 'Unavailable',
+          verified_by: parentDoc?.hod_validated_by || 'Pending HOD Validation'
         };
       }),
       verification_status: metric.status,
-      audit_trail: [
-        { action: 'OCR Text Extraction', timestamp: new Date(Date.now() - 86400000).toISOString(), status: 'Passed (94.2% text quality)' },
-        { action: 'Semantic Grounding Match', timestamp: new Date(Date.now() - 43200000).toISOString(), status: `Mapped to Metric ${metricId}` },
-        { action: 'HOD Governance Validation', timestamp: new Date(Date.now() - 21600000).toISOString(), status: 'Approved by Dr. Vikramaditya Singh' },
-        { action: 'Principal Institutional Approval', timestamp: new Date(Date.now() - 7200000).toISOString(), status: 'Approved by Prof. Ananya Roy' }
-      ]
+      audit_trail: related.map(ev => ({
+        action: `Evidence ${ev.evidence_status}`,
+        timestamp: new Date().toISOString(),
+        status: ev.verification_notes || 'Pending review'
+      }))
     });
   });
 
-  app.get('/api/analytics/shap-explanation/:subCriterion', (req: Request, res: Response) => {
+  app.get('/api/analytics/shap-explanation/:subCriterion', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const { subCriterion } = req.params;
+    const docId = req.query.document_id ? Number(req.query.document_id) : undefined;
+    const scoped = getScopedData(req.user!, docId);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
 
-    // 1. Attempt Python Explainable AI (SHAP) calculation
-    try {
-      const pyScript = path.resolve(process.cwd(), 'server', 'analytics_engine.py');
-      const proc = spawnSync('python', [pyScript, '-s', subCriterion || '1.1'], {
-        timeout: 2000,
-        encoding: 'utf-8',
-        windowsHide: true
-      });
-      if (proc.status === 0 && proc.stdout) {
-        const pyData = JSON.parse(proc.stdout.trim());
-        if (pyData && pyData.sub_criterion) {
-          return res.json(pyData);
-        }
+    const scFilter = subCriterion && subCriterion.toLowerCase() !== 'all' && subCriterion.toLowerCase() !== 'summary'
+      ? subCriterion
+      : null;
+
+    if (!scFilter) {
+      const subs = ['1.1', '1.2', '1.3', '1.4', '2.1', '2.2', '2.3', '2.4', '2.5', '2.6', '2.7'];
+      const out: Record<string, any> = {};
+      for (const sc of subs) {
+        const ev = scoped.evidence.filter(e => e.sub_criterion === sc);
+        const cf = scoped.conflicts.filter(c => c.sub_criterion === sc);
+        const f = resolveDocFactors(ev.length > 0 ? scoped.targetDocs : [], ev, cf);
+        out[sc] = computeExactShapley(f, 0.0, sc);
       }
-    } catch (_e) {
-      // Graceful fallback to TypeScript in-memory model
+      return res.json(out);
     }
 
-    const analysis = db.analyses.find(a => a.sub_criterion === subCriterion) || db.analyses[0];
-
-    const shapModels: Record<string, any> = {
-      '1.1': {
-        sub_criterion: '1.1',
-        base_value: 72.0,
-        predicted_score: 82.0,
-        top_positive_driver: 'BOS Revision Minutes & CO-PO Articulation Matrices',
-        top_negative_gap: 'Comparative Syllabus Revision Delta Highlight Missing',
-        feature_contributions: [
-          { feature: 'BOS Meeting Minutes & Governance', shap_value: 8.5, effect: 'Positive', value: 9.2, description: 'Countersigned minutes verified.' },
-          { feature: 'CO-PO Attainment Articulation', shap_value: 6.0, effect: 'Positive', value: 8.7, description: 'Direct attainment mapping verified.' },
-          { feature: 'Syllabus Delta Highlighting', shap_value: -4.5, effect: 'Negative', value: 4.1, description: '20% syllabus changes not marked in old vs new comparison table.' }
-        ]
-      },
-      '1.2': {
-        sub_criterion: '1.2',
-        base_value: 70.0,
-        predicted_score: 68.5,
-        top_positive_driver: 'CBCS / Elective System Implementation Order',
-        top_negative_gap: 'Missing Open Elective Student Enrolment List',
-        feature_contributions: [
-          { feature: 'CBCS Framework Order', shap_value: 7.0, effect: 'Positive', value: 8.5, description: 'Official statutory CBCS adoption order.' },
-          { feature: 'Open Elective List', shap_value: -8.5, effect: 'Negative', value: 3.5, description: 'Missing student enrolment registers.' }
-        ]
-      },
-      '1.3': {
-        sub_criterion: '1.3',
-        base_value: 72.0,
-        predicted_score: 76.0,
-        top_positive_driver: 'Value-Added Course Syllabi & Attendance Sheets',
-        top_negative_gap: 'Internship / Fieldwork Completion Reports Incomplete',
-        feature_contributions: [
-          { feature: 'VAC 30+ Hr Modules', shap_value: 8.0, effect: 'Positive', value: 8.8, description: '30+ hour course curricula verified.' },
-          { feature: 'Field Project Certificates', shap_value: -4.0, effect: 'Negative', value: 4.5, description: 'Fieldwork completion letters pending.' }
-        ]
-      },
-      '1.4': {
-        sub_criterion: '1.4',
-        base_value: 75.0,
-        predicted_score: 84.0,
-        top_positive_driver: '4-Stakeholder Feedback Analytics & IQAC ATR',
-        top_negative_gap: 'Alumni Feedback Action Taken Minutes Not Uploaded to Portal',
-        feature_contributions: [
-          { feature: 'Stakeholder Feedback Collection', shap_value: 9.0, effect: 'Positive', value: 9.4, description: 'Student, faculty, employer feedback gathered.' },
-          { feature: 'Action Taken Report (ATR)', shap_value: -3.0, effect: 'Negative', value: 5.0, description: 'Website public ATR URL not ratified.' }
-        ]
-      }
-    };
-
-    return res.json(shapModels[subCriterion] || shapModels['1.1']);
+    const ev = scoped.evidence.filter(e => e.sub_criterion === scFilter);
+    const cf = scoped.conflicts.filter(c => c.sub_criterion === scFilter);
+    const f = resolveDocFactors(ev.length > 0 ? scoped.targetDocs : [], ev, cf);
+    return res.json(computeExactShapley(f, 0.0, scFilter));
   });
 
-  app.get(['/api/analytics/audit-trail', '/api/audit-logs'], (_req: Request, res: Response) => {
-    return res.json(db.auditLogs);
+  app.get(['/api/analytics/audit-trail', '/api/audit-logs'], authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    if (req.user!.role === 'Administrator' || req.user!.role === 'Principal') {
+      return res.json(db.auditLogs);
+    }
+    return res.json(db.auditLogs.filter(l => Number(l.user_id) === Number(req.user!.id)));
   });
 
   // =========================================================================
-  // API: INBOX & NOTIFICATIONS
+  // INBOX, NOTIFICATIONS, ADMIN & SEARCH (Strictly Authenticated & Scoped)
   // =========================================================================
 
-  app.get('/api/inbox', (_req: Request, res: Response) => {
-    return res.json(db.inbox);
+  app.get('/api/inbox', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const msgs = db.inbox.filter(m =>
+      req.user!.role === 'Administrator' ||
+      m.recipient_user_id === req.user!.id ||
+      m.recipient_email === req.user!.email ||
+      m.recipient_role === req.user!.role ||
+      m.recipient_role === 'All' ||
+      m.sender_user_id === req.user!.id
+    );
+    return res.json(msgs);
   });
 
-  app.patch('/api/inbox/:id/read', (req: Request, res: Response) => {
-    const msgId = Number(req.params.id);
-    const msg = db.inbox.find(m => m.id === msgId);
-    if (msg) msg.is_read = true;
+  app.patch('/api/inbox/:id/read', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const msg = db.inbox.find(m => m.id === Number(req.params.id));
+    if (!msg) return res.status(404).json({ detail: 'Message not found' });
+    msg.is_read = true;
+    db.persist();
     return res.json({ message: 'Message marked as read', item: msg });
   });
 
-  app.post('/api/inbox/send', (req: Request, res: Response) => {
-    const { recipient_role, category, subject, body } = req.body;
+  app.post('/api/inbox/send', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const newMsg: InboxMessage = {
-      id: db.inbox.length + 1,
-      sender_name: 'Academic Coordinator',
-      recipient_role: recipient_role || 'HOD',
-      category: category || 'Approval',
-      subject: subject || 'Curricular Evidence Action Item',
-      body: body || '',
+      id: db.nextId('inbox'),
+      sender_name: req.user!.full_name,
+      sender_user_id: req.user!.id,
+      recipient_role: sanitizePlainText(req.body?.recipient_role, 40) || 'HOD',
+      category: 'Direct',
+      subject: sanitizePlainText(req.body?.subject, 160) || 'Curricular Evidence Note',
+      body: sanitizePlainText(req.body?.body, 2000),
       is_read: false,
       created_at: new Date().toISOString()
     };
     db.inbox.unshift(newMsg);
-    return res.json({ message: 'Message sent successfully', item: newMsg });
+    db.persist();
+    return res.status(201).json({ message: 'Message sent.', item: newMsg });
   });
 
-  app.get('/api/notifications', (req: Request, res: Response) => {
-    const roleQuery = (req.query.role as string) || '';
-    const authHeader = req.headers.authorization;
-    let userRole = roleQuery;
-    if (!userRole && authHeader && authHeader.startsWith('Bearer ')) {
-      const decoded = verifyToken(authHeader.split(' ')[1]);
-      if (decoded?.role) userRole = decoded.role;
+  app.get('/api/notifications', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const userRole = req.user!.role;
+    const authorizedDocs = getAuthorizedDocs(req.user!);
+    const unreadInbox = db.inbox.filter(m =>
+      !m.is_read &&
+      (m.recipient_user_id === req.user!.id || m.recipient_role === userRole || m.recipient_role === 'All')
+    );
+
+    const actionItems: any[] = [];
+    if (userRole === 'HOD' || userRole === 'Administrator') {
+      for (const d of authorizedDocs.filter(doc => doc.validation_status.includes('Pending HOD'))) {
+        actionItems.push({
+          id: `hod-val-${d.id}`,
+          doc_id: d.id,
+          priority: 'URGENT',
+          sub_criterion: d.sub_criterion,
+          title: `HOD Review Pending: ${d.original_name}`,
+          message: `Department: ${d.department || 'Unassigned'}`,
+          action_url: '/documents',
+          is_read: false
+        });
+      }
+    }
+    if (userRole === 'Principal' || userRole === 'Administrator') {
+      for (const d of authorizedDocs.filter(doc => doc.validation_status.includes('Pending Principal'))) {
+        actionItems.push({
+          id: `prin-val-${d.id}`,
+          doc_id: d.id,
+          priority: 'HIGH',
+          sub_criterion: d.sub_criterion,
+          title: `Principal Approval Pending: ${d.original_name}`,
+          message: `Stage 1 HOD complete.`,
+          action_url: '/documents',
+          is_read: false
+        });
+      }
     }
 
-    const isApprover = userRole === 'HOD' || userRole === 'Principal' || userRole === 'Administrator';
-    const unreadInbox = db.inbox.filter(m => !m.is_read);
-    const pendingDocs = isApprover ? db.documents.filter(d => d.validation_status.includes('Pending')) : [];
-
     return res.json({
-      unread_count: unreadInbox.length + pendingDocs.length,
-      action_required: pendingDocs.map(d => ({
-        id: `action-doc-${d.id}`,
-        title: `Validation Required: ${d.original_name || d.filename}`,
-        description: `Status: ${d.validation_status}. Needs governance validation.`,
-        action_url: '/documents',
-        is_read: false
-      })),
-      recent_activity: db.auditLogs.slice(0, 5).map(l => ({
-        id: `act-${l.id}`,
-        title: l.action,
-        description: l.details,
-        timestamp: l.timestamp
-      })),
-      system_alerts: [
-        {
-          id: 'alert-1',
-          title: 'NAAC Manual v2024.1 Compliance Active',
-          description: 'All Criterion 1 metrics calibrated to latest NAAC guidelines.',
-          is_read: true
-        }
-      ],
-      login_popup: (isApprover && pendingDocs.length > 0) ? {
-        show: true,
-        title: 'Actions Require Your Review',
-        summary: `There are ${pendingDocs.length} evidence documents awaiting HOD / Principal governance validation before DVV submission.`,
-        action_url: '/documents',
-        action_text: 'Review Documents'
-      } : null
+      unread_count: unreadInbox.length + actionItems.length,
+      action_required: actionItems,
+      recent_activity: db.auditLogs
+        .filter(l => userRole === 'Administrator' || userRole === 'Principal' || l.user_id === req.user!.id)
+        .slice(0, 5)
+        .map(l => ({ id: `act-${l.id}`, title: l.action, description: l.details, timestamp: l.timestamp })),
+      system_alerts: [],
+      login_popup: null
     });
   });
 
-  app.post('/api/notifications/mark-read', (_req: Request, res: Response) => {
-    db.inbox.forEach(m => m.is_read = true);
-    return res.json({ message: 'All notifications marked as read' });
+  app.post('/api/notifications/mark-read', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    for (const m of db.inbox) {
+      if (m.recipient_user_id === req.user!.id || m.recipient_role === req.user!.role || m.recipient_role === 'All') {
+        m.is_read = true;
+      }
+    }
+    db.persist();
+    return res.json({ message: 'Notifications marked as read.' });
   });
 
-  // =========================================================================
-  // API: GLOBAL SEARCH & SYSTEM ADMIN
-  // =========================================================================
-
-  app.get('/api/search/global', (req: Request, res: Response) => {
-    const q = (req.query.q as string || '').toLowerCase().trim();
-    if (!q) {
-      return res.json({ results: { documents: [], metrics: [], gaps: [] } });
-    }
-
-    const matchedDocs = db.documents
-      .filter(d => (d.original_name || d.filename).toLowerCase().includes(q) || d.sub_criterion.includes(q))
-      .map(d => ({
+  app.get('/api/admin/pending-validations', authMiddleware, requireRole('Administrator', 'Principal'), (_req: AuthenticatedRequest, res: Response) => {
+    return res.json(
+      db.documents.filter(d => d.validation_status.includes('Pending')).map(d => ({
         id: d.id,
-        title: d.original_name || d.filename,
+        filename: d.filename,
+        original_name: d.original_name,
         sub_criterion: d.sub_criterion,
-        status: d.validation_status
-      }));
+        validation_status: d.validation_status,
+        department: d.department || 'Unassigned',
+        target_role: d.validation_status.includes('Principal') ? 'Principal' : 'HOD',
+        target_label: d.validation_status.includes('Principal') ? 'Principal' : `HOD (${d.department || 'Dept'})`,
+        page_count: d.page_count,
+        ocr_quality_score: d.ocr_quality_score,
+        upload_date: d.upload_date
+      }))
+    );
+  });
 
-    const matchedMetrics = db.metrics
-      .filter(m => m.name.toLowerCase().includes(q) || m.metric_id.toLowerCase().includes(q))
-      .map(m => ({
-        id: m.id,
-        metric_id: m.metric_id,
-        name: m.name,
-        status: m.status
-      }));
+  app.post('/api/admin/remind-validation', authMiddleware, requireRole('Administrator'), (req: AuthenticatedRequest, res: Response) => {
+    const doc = db.documents.find(d => d.id === Number(req.body?.document_id));
+    if (!doc) return res.status(404).json({ detail: 'Document not found' });
+    const actualRole = doc.validation_status.includes('Principal') ? 'Principal' : 'HOD';
+    const note = sanitizePlainText(req.body?.note, 500) || `Document "${doc.original_name}" awaits ${actualRole} validation.`;
+    const reminderMsg: InboxMessage = {
+      id: db.nextId('inbox'),
+      sender_name: req.user!.full_name,
+      sender_user_id: req.user!.id,
+      recipient_role: actualRole,
+      category: 'Alert',
+      subject: `Validation Reminder: ${doc.original_name}`,
+      body: note,
+      target_type: 'Document',
+      target_id: String(doc.id),
+      is_read: false,
+      created_at: new Date().toISOString()
+    };
+    db.inbox.unshift(reminderMsg);
+    db.persist();
+    return res.json({ success: true, message: `Reminder dispatched to ${actualRole}.`, reminder: reminderMsg });
+  });
 
-    const matchedGaps = db.gaps
-      .filter(g => g.title.toLowerCase().includes(q) || g.metric_id.toLowerCase().includes(q))
-      .map(g => ({
-        id: g.id,
-        title: g.title,
-        sub_criterion: g.sub_criterion,
-        severity: g.severity
-      }));
-
+  app.get('/api/search/global', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+    const q = String(req.query.q || '').toLowerCase().trim();
+    if (!q) return res.json({ results: { documents: [], metrics: [], gaps: [] } });
+    const scoped = getScopedData(req.user!);
     return res.json({
       query: q,
       results: {
-        documents: matchedDocs,
-        metrics: matchedMetrics,
-        gaps: matchedGaps
+        documents: scoped.targetDocs
+          .filter(d => (d.original_name || d.filename).toLowerCase().includes(q) || d.sub_criterion.includes(q))
+          .map(d => ({ id: d.id, title: d.original_name, sub_criterion: d.sub_criterion, status: d.validation_status })),
+        metrics: computeDynamicMetrics(scoped.evidence)
+          .filter(m => m.name.toLowerCase().includes(q) || m.metric_id.toLowerCase().includes(q))
+          .map(m => ({ id: m.id, metric_id: m.metric_id, name: m.name, status: m.status })),
+        gaps: scoped.gaps
+          .filter(g => g.title.toLowerCase().includes(q) || (g.metric_id || '').toLowerCase().includes(q))
+          .map(g => ({ id: g.id, title: g.title, sub_criterion: g.sub_criterion, severity: g.severity }))
       }
     });
   });
 
-  app.get('/api/admin/config', (_req: Request, res: Response) => {
+  app.get('/api/admin/config', authMiddleware, requireRole('Administrator'), (_req: AuthenticatedRequest, res: Response) => {
     return res.json(db.systemConfig);
   });
 
-  app.patch('/api/admin/config', (req: Request, res: Response) => {
-    db.systemConfig = {
-      ...db.systemConfig,
-      ...req.body
-    };
-    return res.json({ message: 'System configuration updated successfully', config: db.systemConfig });
+  app.patch('/api/admin/config', authMiddleware, requireRole('Administrator'), (req: AuthenticatedRequest, res: Response) => {
+    if (req.body?.ocr) db.systemConfig.ocr = { ...db.systemConfig.ocr, ...req.body.ocr };
+    if (req.body?.scoring) db.systemConfig.scoring = { ...db.systemConfig.scoring, ...req.body.scoring };
+    if (req.body?.auth) db.systemConfig.auth = { ...db.systemConfig.auth, ...req.body.auth };
+    db.persist();
+    return res.json({ message: 'System configuration updated.', config: db.systemConfig });
   });
 
-  app.post('/api/admin/reindex-rag', (_req: Request, res: Response) => {
-    return res.json({
-      message: 'FAISS Vector store re-indexed successfully with 54 document chunks across Criterion 1.'
-    });
+  app.post('/api/admin/reindex-rag', authMiddleware, requireRole('Administrator'), (_req: AuthenticatedRequest, res: Response) => {
+    let totalChunks = 0;
+    for (const d of db.documents) {
+      const c = reindexDocInFaiss(d);
+      if (c > 0) d.chunk_count = c;
+      totalChunks += c;
+    }
+    db.persist();
+    return res.json({ message: `FAISS vector indexes rebuilt across ${db.documents.length} document(s) (${totalChunks} chunks).`, total_chunks: totalChunks });
   });
 
-  app.post('/api/admin/clear-cache', (_req: Request, res: Response) => {
-    return res.json({
-      message: 'System cache cleared successfully.'
-    });
+  app.post('/api/admin/clear-cache', authMiddleware, requireRole('Administrator'), (_req: AuthenticatedRequest, res: Response) => {
+    return res.json({ message: 'No volatile response cache active; SQLite persistence synchronized.' });
   });
 
-  app.post(['/api/admin/certify-100-percent', '/api/compliance/certify-100', '/api/admin/reverify-grounding'], (_req: Request, res: Response) => {
-    const summary = db.reverifyDocumentGrounding();
+  app.post(['/api/admin/certify-100-percent', '/api/compliance/certify-100', '/api/admin/reverify-grounding'], authMiddleware, requireRole('Administrator'), (_req: AuthenticatedRequest, res: Response) => {
+    const summary = db.calculateReadinessSummary();
+    db.persist();
     return res.json({
       success: true,
-      message: 'Institutional Criterion 1 portfolio re-audited strictly against uploaded documentary evidence.',
+      message: 'Portfolio readiness recalculated strictly from verified source evidence.',
       summary,
       evidence_verified: db.evidence.filter(e => e.evidence_status === 'VERIFIED').length,
       gaps_detected: db.gaps.length,
@@ -1382,91 +2121,119 @@ async function startServer() {
   });
 
   // =========================================================================
-  // API: REPORTS (CSV & PDF)
+  // REPORTS (Strictly Authorized & Document-Specific PDF / CSV / JSON)
   // =========================================================================
 
-  const handleDownloadCsv = (req: Request, res: Response) => {
-    try {
-      const rawId = req.params.id || req.query.document_id;
-      const docId = rawId ? Number(rawId) : undefined;
-      const subCrit = req.query.sub_criterion as string;
-      let targetDocId = docId;
-      if (!targetDocId && subCrit && subCrit !== 'All') {
-        const match = db.documents.find(d => d.sub_criterion === subCrit);
-        if (match) targetDocId = match.id;
-      }
-      const matchDoc = targetDocId ? db.documents.find(d => d.id === targetDocId) : (db.documents.length > 0 ? db.documents[db.documents.length - 1] : null);
-      const institution = (req.query.institution as string && req.query.institution !== 'Higher Education Institution') 
-        ? (req.query.institution as string) 
-        : (matchDoc?.institution_name && matchDoc.institution_name !== 'Not reliably identified from document' ? matchDoc.institution_name : 'Higher Education Institution');
-      const csvContent = generateCsvReport(institution, matchDoc ? matchDoc.id : undefined);
-      const filename = `CampusInsight_Accreditation_Report_${Date.now()}.csv`;
+  const resolveAuthorizedReportDoc = (req: AuthenticatedRequest): { doc?: DocumentRecord; forbidden?: boolean } => {
+    const rawId = req.params.id || req.query.document_id;
+    const subCrit = req.query.sub_criterion as string | undefined;
+    const authorized = getAuthorizedDocs(req.user!);
 
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    if (rawId !== undefined && rawId !== '') {
+      const docId = Number(rawId);
+      const found = db.documents.find(d => d.id === docId);
+      if (!found) return { doc: undefined };
+      if (!canAccessDocument(req.user, found)) return { forbidden: true };
+      return { doc: found };
+    }
+    if (subCrit && subCrit !== 'All') {
+      return { doc: authorized.find(d => d.sub_criterion === subCrit) || authorized[authorized.length - 1] };
+    }
+    return { doc: authorized[authorized.length - 1] };
+  };
+
+  const handleGetReportData = (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { doc, forbidden } = resolveAuthorizedReportDoc(req);
+      if (forbidden) return res.status(403).json({ detail: 'Access denied: cannot view report for another user\'s document.' });
+      const criterionScope = ((req.query.criterion_scope || req.query.scope) as '1' | '2' | 'ALL') || 'ALL';
+      const institution = doc?.institution_name || 'Not found in the uploaded document.';
+      const reportData = evaluateDocumentReport(institution, doc, undefined, criterionScope);
+      return res.json(reportData);
+    } catch (err: any) {
+      return res.status(500).json({ detail: err?.message || 'Failed to generate report data.' });
+    }
+  };
+
+  const handleDownloadCsv = (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { doc, forbidden } = resolveAuthorizedReportDoc(req);
+      if (forbidden) return res.status(403).json({ detail: 'Access denied: cannot export another user\'s report.' });
+      if (!doc) return res.status(404).json({ detail: 'No authorized document found to export.' });
+      const criterionScope = ((req.query.criterion_scope || req.query.scope) as '1' | '2' | 'ALL') || 'ALL';
+      const csvContent = generateCsvReport(doc.institution_name || 'Not found in the uploaded document.', doc.id, criterionScope);
+      const scopeTag = criterionScope === 'ALL' ? 'Criteria_1_and_2' : `Criterion_${criterionScope}`;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="CampusInsight_Doc${doc.id}_${scopeTag}.csv"`);
       return res.send(csvContent);
     } catch (err: any) {
-      console.error('Failed to generate CSV report:', err);
-      return res.status(500).json({ detail: err.message || 'Failed to generate CSV report.' });
+      return res.status(500).json({ detail: err?.message || 'Failed to generate CSV report.' });
     }
   };
 
-  const handleDownloadPdf = async (req: Request, res: Response) => {
+  const handleDownloadPdf = async (req: AuthenticatedRequest, res: Response) => {
     try {
-      const rawId = req.params.id || req.query.document_id;
-      const docId = rawId ? Number(rawId) : undefined;
-      const subCrit = req.query.sub_criterion as string;
-      let targetDoc = docId ? db.documents.find(d => d.id === docId) : undefined;
-      if (!targetDoc && subCrit && subCrit !== 'All') {
-        targetDoc = db.documents.find(d => d.sub_criterion === subCrit);
-      }
-      if (!targetDoc) {
-        targetDoc = db.documents.length > 0 ? db.documents[db.documents.length - 1] : undefined;
-      }
-      const institution = (req.query.institution as string && req.query.institution !== 'Higher Education Institution') 
-        ? (req.query.institution as string) 
-        : (targetDoc?.institution_name && targetDoc.institution_name !== 'Not reliably identified from document' ? targetDoc.institution_name : 'Higher Education Institution');
-      const pdfBuffer = await generatePdfReport(institution, targetDoc);
-      const filename = `CampusInsight_Accreditation_Report_${Date.now()}.pdf`;
-
+      const { doc, forbidden } = resolveAuthorizedReportDoc(req);
+      if (forbidden) return res.status(403).json({ detail: 'Access denied: cannot export another user\'s report.' });
+      if (!doc) return res.status(404).json({ detail: 'No authorized document found to export.' });
+      const criterionScope = ((req.query.criterion_scope || req.query.scope) as '1' | '2' | 'ALL') || 'ALL';
+      const pdfBuffer = await generatePdfReport(doc.institution_name || 'Not found in the uploaded document.', doc, criterionScope);
+      const scopeTag = criterionScope === 'ALL' ? 'Criteria_1_and_2' : `Criterion_${criterionScope}`;
       res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Disposition', `attachment; filename="CampusInsight_Doc${doc.id}_${scopeTag}.pdf"`);
       return res.send(pdfBuffer);
     } catch (err: any) {
-      console.error('Failed to generate PDF report:', err);
-      return res.status(500).json({ detail: err.message || 'Failed to generate PDF report.' });
+      return res.status(500).json({ detail: err?.message || 'Failed to generate PDF report.' });
     }
   };
 
-  app.get(['/api/reports/download-csv', '/api/reports/csv', '/api/reports/download-csv/:id'], handleDownloadCsv);
-  app.get(['/api/reports/download-pdf', '/api/reports/pdf', '/api/reports/download-pdf/:id'], handleDownloadPdf);
+  app.get(['/api/reports/data', '/api/reports/data/:id'], authMiddleware, handleGetReportData);
+  app.get(['/api/reports/download-csv', '/api/reports/csv', '/api/reports/download-csv/:id'], authMiddleware, handleDownloadCsv);
+  app.get(['/api/reports/download-pdf', '/api/reports/pdf', '/api/reports/download-pdf/:id'], authMiddleware, handleDownloadPdf);
 
   // =========================================================================
-  // API: AI COPILOT
+  // AI COPILOT (Strictly Authenticated, Transparent When API Key Missing)
   // =========================================================================
-
-  app.post('/api/ai/ask', async (req: Request, res: Response) => {
-    const { prompt } = req.body;
-    if (!prompt) return res.status(400).json({ detail: 'Prompt is required' });
-
-    const systemInstruction = 'You are CampusInsight AI, an expert NAAC Criterion 1 (Curricular Aspects) Accreditation Copilot. Provide factual, grounded, evidence-based guidance with citations to NAAC metrics (1.1, 1.2, 1.3, 1.4).';
-    let answer = await askGemini(prompt, systemInstruction);
-    if (!answer) {
-      answer = 'Under NAAC Criterion 1 (Curricular Aspects), institutional readiness requires structured BOS syllabus revision minutes (1.1.2), CBCS implementation notifications (1.2.1), 30+ hour value-added course attendance logs (1.3.2), and 4-stakeholder feedback analysis with Action Taken Reports (1.4.1 & 1.4.2).';
+  app.post('/api/ai/ask', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    if (!prompt) return res.status(400).json({ detail: 'Prompt is required.' });
+    const scoped = getScopedData(req.user!);
+    const context = scoped.targetDocs.length > 0
+      ? `Authorized documents for this user: ${scoped.targetDocs.map(d => `${d.original_name} (#${d.id})`).join(', ')}. Answer strictly about NAAC framework criteria or ask the user to query via RAG for document-specific facts.`
+      : 'No documents uploaded yet for this user. Do not invent institutional facts.';
+    const result = await askGeminiDetailed(prompt, context);
+    if (!result.usedGemini || !result.text) {
+      return res.status(503).json({
+        detail: `Live Gemini AI is unavailable (${result.reason || 'GEMINI_API_KEY_NOT_CONFIGURED'}). Configure GEMINI_API_KEY to enable free-form copilot responses.`,
+        used_gemini: false
+      });
     }
-    return res.json({ answer });
+    return res.json({ answer: result.text, used_gemini: true });
   });
 
   // =========================================================================
   // VITE MIDDLEWARE (DEV) & STATIC SERVING (PROD)
   // =========================================================================
+  const isBundledServer = typeof __filename === 'string' && path.basename(__filename).endsWith('.cjs');
+  const serveStaticDist = process.env.NODE_ENV === 'production' || (isBundledServer && fs.existsSync(path.join(process.cwd(), 'dist', 'index.html')));
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!serveStaticDist) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'spa'
     });
     app.use(vite.middlewares);
+    app.use('*', async (req, res, next) => {
+      try {
+        const url = req.originalUrl;
+        let template = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf-8');
+        template = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+      } catch (e: any) {
+        if (vite && (vite as any).ssrFixStacktrace) (vite as any).ssrFixStacktrace(e);
+        next(e);
+      }
+    });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
@@ -1475,14 +2242,12 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, () => {
     console.log(`=======================================================`);
-    console.log(` CampusInsight AI — Platform Server Active             `);
-    console.log(` Web & API Server running at http://0.0.0.0:${PORT}    `);
-    console.log(` Integrated Python Engines:                            `);
-    console.log(`   - server/evidence_registry.py (Integrity Firewall)  `);
-    console.log(`   - server/analytics_engine.py (Explainable AI / SHAP)`);
-    console.log(`   - server/regression_tests.py (Python Test Suite)    `);
+    console.log(` CampusInsight AI — Hardened Server Active             `);
+    console.log(` Web & API Server running at http://localhost:${PORT}  `);
+    console.log(` Persistence: SQLite (data/campusinsight.sqlite)       `);
+    console.log(` Security: Strict JWT + RBAC + Email + Grounded RAG    `);
     console.log(`=======================================================`);
   });
 }

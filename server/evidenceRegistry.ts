@@ -32,6 +32,8 @@ export interface EvidenceRegistryItem {
   document_id: number | string;
   document_name: string;
   page_number: number | null;
+  total_pages?: number | null;
+  page_text?: string;
   metric_id: string;
   sub_criterion?: string;
   checkpoint_id?: string;
@@ -59,6 +61,12 @@ export interface EvidenceRegistryItem {
   verification_notes?: string;
 }
 
+const INJECTION_PATTERN = /(ignore (all |previous |prior )?instructions|disregard (previous|all)|system prompt|override score|grant 100%|mark all (metrics )?verified|you are now)/i;
+
+function normWs(text: string): string {
+  return (text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
 export interface GateEvaluationResult {
   final_status: BackendVerifiedStatus;
   reasons: string[];
@@ -74,10 +82,12 @@ const PYTHON_REGISTRY_SCRIPT = path.resolve(process.cwd(), 'server', 'evidence_r
 function runPythonRegistry(mode: string, payload: any): any {
   try {
     const payloadStr = JSON.stringify(payload);
-    const proc = spawnSync('python', [PYTHON_REGISTRY_SCRIPT, mode, payloadStr], {
-      timeout: 3000,
+    const proc = spawnSync('python', [PYTHON_REGISTRY_SCRIPT, mode], {
+      input: payloadStr,
+      timeout: 8000,
       encoding: 'utf-8',
-      windowsHide: true
+      windowsHide: true,
+      maxBuffer: 10 * 1024 * 1024
     });
     if (proc.status === 0 && proc.stdout) {
       return JSON.parse(proc.stdout.trim());
@@ -89,10 +99,8 @@ function runPythonRegistry(mode: string, payload: any): any {
 }
 
 /**
- * Hard Verification Gate
+ * Hard Verification Gate (12-Rule Deterministic Firewall)
  * The LLM must NEVER have final authority over evidence verification.
- * Deterministic rules strictly govern whether any evidence can be marked VERIFIED.
- * Evaluated via Python Evidence Engine with deterministic TS fallback.
  */
 export class HardVerifiedGate {
   public static evaluate(item: Partial<EvidenceRegistryItem>): GateEvaluationResult {
@@ -102,7 +110,7 @@ export class HardVerifiedGate {
       return pyResult as GateEvaluationResult;
     }
 
-    // 2. Deterministic Fallback
+    // 2. Deterministic 12-Rule TypeScript Fallback
     const reasons: string[] = [];
 
     // Rule 1: Demonstration / Synthetic Document Gate
@@ -129,31 +137,57 @@ export class HardVerifiedGate {
       return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
     }
 
-    // Rule 5: Extracted Content Grounding
-    if (!item.extracted_text || item.extracted_text.trim().length === 0) {
+    // Rule 5: Page Bounds Verification
+    if (typeof item.total_pages === 'number' && item.total_pages > 0 && item.page_number > item.total_pages) {
+      reasons.push(`Cited page ${item.page_number} exceeds document page count (${item.total_pages}).`);
+      return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
+    }
+
+    // Rule 6: Extracted Content Grounding
+    const extracted = (item.extracted_text || '').trim();
+    if (!extracted || extracted.toLowerCase() === 'not found in the uploaded document.') {
       reasons.push('Extracted snippet is empty; evidence cannot be verified without verbatim text.');
       return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
     }
 
-    // Rule 6: Source Supports Claim
+    // Rule 7: Prompt-Injection Guard
+    if (INJECTION_PATTERN.test(extracted)) {
+      reasons.push('Potential prompt-injection instruction detected inside extracted passage; flagged for human review.');
+      return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
+    }
+
+    // Rule 8: Exact Quote-on-Page Verification
+    if (typeof item.page_text === 'string' && item.page_text.trim().length > 0) {
+      const probe = normWs(extracted).replace(/\[annexure page \d+:.*\]$/i, '').trim();
+      const pageNorm = normWs(item.page_text);
+      if (probe.length >= 15) {
+        const prefixCheck = probe.slice(0, Math.min(80, probe.length));
+        if (!pageNorm.includes(prefixCheck)) {
+          reasons.push('Quoted evidence snippet could not be verified verbatim on the cited source page.');
+          return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
+        }
+      }
+    }
+
+    // Rule 9: Source Supports Claim
     if (!item.source_supports_claim) {
       reasons.push('Extracted source content does not substantiate the institutional claim.');
       return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
     }
 
-    // Rule 7: Metric Relevance Link
+    // Rule 10: Metric Relevance Link
     if (!item.metric_link_exists) {
       reasons.push('Documentary artifact is not directly mapped to the NAAC metric requirement.');
       return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
     }
 
-    // Rule 8: Conflict Gate
+    // Rule 11: Conflict Gate
     if (item.conflict_detected) {
       reasons.push('Active unresolved conflict detected against other submitted institutional records.');
       return { final_status: 'CONFLICTING', reasons, passes_gate: false };
     }
 
-    // Rule 9: Strength Assessment
+    // Rule 12: Strength Assessment
     const strength = item.evidence_strength ?? 0;
     if (strength <= 1) {
       reasons.push(`Evidence strength is too low (${strength}/5). Insufficient documentary weight.`);
@@ -165,8 +199,7 @@ export class HardVerifiedGate {
       return { final_status: 'PARTIALLY_VERIFIED', reasons, passes_gate: false };
     }
 
-    // Passed all rigorous checks:
-    reasons.push('All deterministic verification criteria satisfied: concrete artifact identified, exact page traced, verbatim source grounded, metric link confirmed.');
+    reasons.push('All 12 deterministic verification rules satisfied: concrete artifact identified, exact page bounds and quote verified, zero conflict.');
     return { final_status: 'VERIFIED', reasons, passes_gate: true };
   }
 }
@@ -242,17 +275,22 @@ export function buildRegistryFromPipeline(
     checkpoint_id?: string;
     checkpoint_name?: string;
     ai_verification_status?: string;
+    conflict_detected?: boolean;
   }>,
   isDemo: boolean,
   documentId: number | string,
-  documentName: string
+  documentName: string,
+  totalPages?: number | null,
+  pageTexts?: Record<string, string>
 ): EvidenceRegistryItem[] {
   // 1. Try Python Pipeline Builder
   const pyResult = runPythonRegistry('--build-pipeline', {
     evidence_list: evidenceList,
     is_demo: isDemo,
     document_id: documentId,
-    document_name: documentName
+    document_name: documentName,
+    total_pages: totalPages ?? null,
+    page_texts: pageTexts ?? {}
   });
   if (Array.isArray(pyResult) && pyResult.length === evidenceList.length) {
     return pyResult as EvidenceRegistryItem[];
@@ -264,25 +302,27 @@ export function buildRegistryFromPipeline(
     const pageNum = ev.source_page ?? null;
     const hasValidPage = pageNum !== null && pageNum > 0;
     const snippet = ev.evidence_snippet || '';
-    const hasSnippet = snippet.trim().length > 0;
-    
-    // Determine artifact presence and identifiability
+    const hasSnippet = snippet.trim().length > 0 && snippet.trim().toLowerCase() !== 'not found in the uploaded document.';
+
     const hasClaim = ev.claim_status === 'FOUND';
+    const isConflict = Boolean(ev.conflict_detected) || ev.evidence_status === 'CONFLICTING';
     const isArtifactVerified = ev.claim_vs_artifact_status === 'ARTIFACT_VERIFIED' || ev.supporting_doc_status === 'VERIFIED';
-    const artifactFound = !isDemo && isArtifactVerified && hasSnippet;
-    
-    // Check for specific identifiable patterns (dates, references, minutes, notifications, responses, percentages)
+    const artifactFound = !isDemo && (isArtifactVerified || isConflict) && hasSnippet;
+
     const hasConcreteIdentifier = /\b(19\d\d|20\d\d|resolution|circular|no\.|dated|minutes|meeting|ref|response|\d+(?:\.\d+)?%|\d+\s+students|\d+\s+courses|department|affiliated|university|syllabus|curricul|program|assessment)\b/i.test(snippet);
     const artifactIdentifiable = artifactFound && (hasConcreteIdentifier || snippet.length >= 40);
 
     const sourceSupportsClaim = hasSnippet && snippet.length > 20 && hasClaim;
     const metricLinkExists = Boolean(ev.metric_id);
+    const pageText = hasValidPage && pageTexts ? (pageTexts[String(pageNum)] || '') : '';
 
     const partialItem: Partial<EvidenceRegistryItem> = {
       evidence_id: evidenceId,
       document_id: documentId,
       document_name: documentName,
       page_number: pageNum,
+      total_pages: totalPages ?? null,
+      page_text: pageText,
       metric_id: ev.metric_id,
       sub_criterion: ev.sub_criterion,
       checkpoint_id: ev.checkpoint_id,
@@ -291,7 +331,7 @@ export function buildRegistryFromPipeline(
       artifact_type: ev.evidence_type || 'Unknown Artifact',
       expected_artifact: `Mandatory NAAC documentation for metric ${ev.metric_id}`,
       found_artifact: artifactFound ? (ev.evidence_type || 'Documentary Evidence') : 'EVIDENCE_NOT_FOUND',
-      claim_text: ev.claim || 'No explicit claim extracted',
+      claim_text: ev.claim || 'Not found in the uploaded document.',
       extracted_text: snippet,
       artifact_found: artifactFound,
       artifact_identifiable: artifactIdentifiable,
@@ -299,20 +339,21 @@ export function buildRegistryFromPipeline(
       authenticity_status: isDemo ? 'DEMONSTRATION' : 'GENUINE',
       exact_page_exists: hasValidPage,
       metric_link_exists: metricLinkExists,
-      conflict_detected: false,
+      conflict_detected: isConflict,
       confidence: isDemo ? 0 : (ev.confidence ?? 0),
       llm_proposed_status: ev.evidence_status || 'NOT_VERIFIED',
       evidence_strength: isDemo ? 0 : (ev.evidence_strength ?? 0),
-      provenance_type: isDemo 
-        ? 'UNGROUNDED' 
+      provenance_type: isDemo
+        ? 'UNGROUNDED'
         : (artifactFound ? 'PRIMARY_ARTIFACT' : (hasClaim ? 'INSTITUTIONAL_CLAIM' : 'UNGROUNDED')),
       verification_notes: ev.verification_notes || ''
     };
 
     const gateEval = HardVerifiedGate.evaluate(partialItem);
 
+    const { page_text: _omit, ...serializable } = partialItem;
     const fullItem: EvidenceRegistryItem = {
-      ...partialItem as any,
+      ...serializable as any,
       backend_verified_status: gateEval.final_status,
       human_verification_required: gateEval.final_status !== 'VERIFIED' && gateEval.final_status !== 'DEMONSTRATION_ONLY',
       verification_notes: [ev.verification_notes, ...gateEval.reasons].filter(Boolean).join(' | ')

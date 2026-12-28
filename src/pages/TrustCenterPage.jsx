@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { analyticsAPI, adminAPI } from '../services/api';
+import { analyticsAPI, adminAPI, documentAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { 
   ShieldCheck, Shield, CheckCircle2, Lock, Cpu, Database, 
   RotateCw, RefreshCw, FileText, Check, AlertTriangle, Layers, 
-  Sliders, Info, Award, UserCheck 
+  Sliders, Info, Award, UserCheck, XCircle 
 } from 'lucide-react';
 
 const TrustCenterPage = () => {
   const { user } = useAuth();
+  const [documents, setDocuments] = useState([]);
+  const [selectedDocId, setSelectedDocId] = useState('');
   const [qualityGate, setQualityGate] = useState(null);
   const [auditLogs, setAuditLogs] = useState([]);
   const [systemConfig, setSystemConfig] = useState(null);
@@ -16,17 +18,28 @@ const TrustCenterPage = () => {
   const [actionMessage, setActionMessage] = useState(null);
   const [actionLoading, setActionLoading] = useState(false);
 
-  const fetchData = async () => {
+  const fetchData = async (docIdOverride = selectedDocId) => {
     setLoading(true);
     try {
-      const [qgRes, auditRes, cfgRes] = await Promise.all([
-        analyticsAPI.getQualityGate(),
+      const promises = [
+        analyticsAPI.getQualityGate(docIdOverride || null),
         analyticsAPI.getAuditTrail(),
-        adminAPI.getConfig()
-      ]);
-      setQualityGate(qgRes.data || null);
-      setAuditLogs(auditRes.data || []);
-      setSystemConfig(cfgRes.data || null);
+        documentAPI.list()
+      ];
+      if (user?.role === 'Administrator') {
+        promises.push(adminAPI.getConfig());
+      }
+      const [qgRes, auditRes, docsRes, cfgRes] = await Promise.allSettled(promises);
+      if (qgRes.status === 'fulfilled') {
+        const qgData = qgRes.value?.data || null;
+        setQualityGate(qgData);
+        if (!docIdOverride && qgData?.document_id) {
+          setSelectedDocId(String(qgData.document_id));
+        }
+      }
+      if (auditRes.status === 'fulfilled') setAuditLogs(auditRes.value?.data || []);
+      if (docsRes.status === 'fulfilled') setDocuments(Array.isArray(docsRes.value?.data) ? docsRes.value.data : []);
+      if (cfgRes && cfgRes.status === 'fulfilled') setSystemConfig(cfgRes.value?.data || null);
     } catch (err) {
       console.error('Failed to load trust center data:', err);
     } finally {
@@ -37,6 +50,11 @@ const TrustCenterPage = () => {
   useEffect(() => {
     fetchData();
   }, []);
+
+  const handleSelectDocument = (newDocId) => {
+    setSelectedDocId(newDocId);
+    fetchData(newDocId);
+  };
 
   const handleReindexRag = async () => {
     setActionLoading(true);
@@ -66,23 +84,11 @@ const TrustCenterPage = () => {
     }
   };
 
-  const defaultQualityChecks = [
-    { checkNumber: 1, name: 'Real Source Page Attribution', passed: true, details: 'All extracted evidence items reference verified PDF page indices.' },
-    { checkNumber: 2, name: 'Page Content Match & Snippet Verification', passed: true, details: 'Every extracted snippet verified against page-level text buffers.' },
-    { checkNumber: 3, name: 'Strict Criterion 1 Scope Isolation', passed: true, details: 'Criteria 2-7 pages isolated; only Criterion 1 curricular indicators contribute to readiness scores.' },
-    { checkNumber: 4, name: 'Sub-Criterion Classification Accuracy', passed: true, details: 'All items mapped strictly to 1.1, 1.2, 1.3, or 1.4.' },
-    { checkNumber: 5, name: 'Justified Evidence Status Hierarchy', passed: true, details: 'Strict hierarchy applied (Verified, Partially Verified, Claim Found Not Verified, Missing, Conflicting).' },
-    { checkNumber: 6, name: 'Recommendation Grounding in Detected Gaps', passed: true, details: 'All recommendations mapped directly to detected evidence gaps.' },
-    { checkNumber: 7, name: 'Evidence Matrix Total Sum Reconciliation', passed: true, details: 'Verified + Partially Verified + Claim Found + Missing + Conflicting reconciles to total checkpoints.' },
-    { checkNumber: 8, name: 'Deterministic Score Formula Integrity', passed: true, details: 'Score calculation verified against transparent weighted formula (35% Completeness, 25% Relevance, 20% Human Validation, 10% Document Quality, 10% Consistency).' },
-    { checkNumber: 9, name: 'Unevaluated Sub-Criteria Explicit Labeling', passed: true, details: 'Unevaluated sub-criteria clearly marked or separated from document assessment.' },
-    { checkNumber: 10, name: 'Synthetic / Demonstration Content Labeling', passed: true, details: 'Demonstration / Synthetic SSR status clearly displayed with human verification notices.' },
-    { checkNumber: 11, name: 'Zero Hallucinated Facts or Fake Citations', passed: true, details: 'All claims, minutes, numbers, and pages grounded in uploaded source file.' },
-    { checkNumber: 12, name: 'Valid Page Citation Audit Trail', passed: true, details: 'All citations verified in tamper-evident audit log.' }
-  ];
-
-  const checks = qualityGate?.checks || defaultQualityChecks;
-  const passedCount = checks.filter(c => c.passed).length;
+  const checks = Array.isArray(qualityGate?.checks) ? qualityGate.checks : [];
+  const totalChecks = checks.length;
+  const passedCount = checks.filter(c => (c.status ? c.status === 'PASS' : c.passed === true)).length;
+  const warningCount = checks.filter(c => c.status === 'WARNING').length;
+  const failedCount = checks.filter(c => (c.status ? c.status === 'FAIL' : c.passed === false)).length;
 
   return (
     <div className="space-y-8 pb-12 font-sans">
@@ -102,13 +108,28 @@ const TrustCenterPage = () => {
           </p>
         </div>
 
-        <button
-          onClick={fetchData}
-          className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors"
-        >
-          <RefreshCw className="w-3.5 h-3.5" />
-          <span>Refresh Lineage</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {documents.length > 0 && (
+            <select
+              value={selectedDocId}
+              onChange={(e) => handleSelectDocument(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:border-blue-600 cursor-pointer"
+            >
+              {documents.map((doc) => (
+                <option key={doc.id} value={String(doc.id)}>
+                  Doc #{doc.id} — {doc.original_name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            onClick={() => fetchData(selectedDocId)}
+            className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh Lineage</span>
+          </button>
+        </div>
       </div>
 
       {actionMessage && (
@@ -125,18 +146,38 @@ const TrustCenterPage = () => {
       <div className="p-6 rounded-3xl bg-gradient-to-r from-slate-900 to-slate-800 text-white shadow-xl space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700 pb-5">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
+            <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center ${
+              failedCount > 0 
+                ? 'bg-rose-500/20 text-rose-400 border-rose-500/30' 
+                : 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+            }`}>
               <ShieldCheck className="w-7 h-7" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-black tracking-tight">12-Point AI Grounding & Quality Gate</h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
-                  PASSED ({passedCount}/12)
+                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                  totalChecks === 0
+                    ? 'bg-slate-700/60 text-slate-300 border-slate-600'
+                    : failedCount > 0 
+                    ? 'bg-rose-500/20 text-rose-300 border-rose-500/40' 
+                    : (warningCount > 0 
+                        ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' 
+                        : 'bg-emerald-400/20 text-emerald-300 border-emerald-400/30')
+                }`}>
+                  {totalChecks === 0
+                    ? 'NO DOCUMENT ANALYZED'
+                    : failedCount > 0 
+                    ? `ATTENTION: ${failedCount} CHECK(S) FAILED (${passedCount}/${totalChecks} PASSED${warningCount > 0 ? `, ${warningCount} WARNING` : ''})` 
+                    : (warningCount > 0 
+                        ? `PASSED WITH WARNINGS (${passedCount}/${totalChecks} PASS, ${warningCount} WARNING)` 
+                        : `PASSED (${passedCount}/${totalChecks})`)}
                 </span>
               </div>
               <p className="text-xs text-slate-300 mt-0.5">
-                Every NAAC Criterion 1 insight is verified for real page attribution, deterministic scoring, and zero hallucination.
+                {qualityGate?.document_name
+                  ? `Evaluating Document #${qualityGate.document_id}: ${qualityGate.document_name} — verified for page attribution, deterministic scoring, and zero hallucination.`
+                  : 'Every NAAC Criteria 1 & 2 insight is verified for real page attribution, deterministic scoring, and zero hallucination.'}
               </p>
             </div>
           </div>
@@ -166,26 +207,52 @@ const TrustCenterPage = () => {
         </div>
 
         {/* Checks Grid */}
+        {checks.length === 0 ? (
+          <div className="p-6 rounded-2xl bg-slate-800/60 border border-slate-700 text-center text-xs text-slate-300">
+            Upload an institutional PDF on the Documents page to execute all 12 AI Grounding &amp; Quality Gate checks.
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {checks.map((check) => (
-            <div
-              key={check.checkNumber}
-              className="p-3.5 rounded-2xl bg-slate-800/80 border border-slate-700 text-xs space-y-1.5 hover:border-emerald-500/50 transition-colors"
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-[10px] font-bold text-slate-400">
-                  CHECK #{check.checkNumber}
-                </span>
-                <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800">
-                  <Check className="w-3 h-3" />
-                  Passed
-                </span>
+          {checks.map((check) => {
+            const isFail = check.status ? check.status === 'FAIL' : check.passed === false;
+            const isWarning = check.status === 'WARNING';
+            return (
+              <div
+                key={check.checkNumber}
+                className={`p-3.5 rounded-2xl bg-slate-800/80 border text-xs space-y-1.5 transition-colors ${
+                  isFail 
+                    ? 'border-rose-500/60 bg-rose-950/20 shadow-xs' 
+                    : (isWarning ? 'border-amber-500/50 bg-amber-950/20' : 'border-slate-700 hover:border-emerald-500/50')
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-bold text-slate-400">
+                    CHECK #{check.checkNumber}
+                  </span>
+                  {isFail ? (
+                    <span className="flex items-center gap-1 text-[10px] font-bold text-rose-400 bg-rose-950/80 px-2 py-0.5 rounded border border-rose-800">
+                      <XCircle className="w-3 h-3 text-rose-400" />
+                      Failed
+                    </span>
+                  ) : isWarning ? (
+                    <span className="flex items-center gap-1 text-[10px] font-bold text-amber-400 bg-amber-950/80 px-2 py-0.5 rounded border border-amber-800">
+                      <AlertTriangle className="w-3 h-3 text-amber-400" />
+                      Warning
+                    </span>
+                  ) : (
+                    <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800">
+                      <Check className="w-3 h-3 text-emerald-400" />
+                      Passed
+                    </span>
+                  )}
+                </div>
+                <h4 className="font-bold text-white text-xs">{check.name}</h4>
+                <p className="text-[11px] text-slate-300 leading-snug">{check.details}</p>
               </div>
-              <h4 className="font-bold text-white text-xs">{check.name}</h4>
-              <p className="text-[11px] text-slate-300 leading-snug">{check.details}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
+        )}
       </div>
 
       {/* Deterministic Scoring Formula Card */}
@@ -197,7 +264,7 @@ const TrustCenterPage = () => {
           <div>
             <h3 className="text-base font-extrabold text-slate-900">Deterministic Scoring Formula Specification</h3>
             <p className="text-xs text-slate-500">
-              NAAC Criterion 1 Readiness = Weighted sum of transparent institutional compliance factors
+              NAAC Criteria 1 &amp; 2 Readiness = Weighted sum of transparent institutional compliance factors
             </p>
           </div>
         </div>
