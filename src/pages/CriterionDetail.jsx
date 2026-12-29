@@ -144,7 +144,7 @@ const CriterionDetail = () => {
           <div className="bg-white p-5 rounded-2xl border border-slate-200 text-center min-w-[180px] shadow-sm">
             <span className="text-xs text-slate-500 font-bold uppercase tracking-wider">Readiness Score</span>
             <div className="text-3xl font-black text-blue-700 mt-1">{Number(analysis.score ?? 0).toFixed(1)}%</div>
-            <p className="text-xs text-slate-600 font-medium mt-1">{Number(analysis.cgpa_equivalent ?? 0).toFixed(2)} CGPA</p>
+            <p className="text-xs text-slate-600 font-medium mt-1">{Number(analysis.cgpa_equivalent ?? 0).toFixed(2)} / 4.00 (Internal Equiv.)</p>
             <span className={`mt-2 inline-block px-2.5 py-0.5 rounded-full text-xs font-bold border ${readinessBadgeClass}`}>
               {analysis.readiness_level || 'INSUFFICIENT EVIDENCE'}
             </span>

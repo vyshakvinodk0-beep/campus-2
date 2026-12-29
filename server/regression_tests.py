@@ -329,6 +329,89 @@ def main():
         f"Got status: {reg_items[0]['backend_verified_status'] if reg_items else 'None'}"
     )
 
+    # Test 16: Semantic mismatch blocks VERIFIED even with valid page/identifiers
+    sem_item = {
+        "metric_id": "1.2.1",
+        "artifact_found": True,
+        "artifact_identifiable": True,
+        "exact_page_exists": True,
+        "page_number": 20,
+        "total_pages": 105,
+        "extracted_text": "1.2.1 Percentage of new Courses introduced Response: 52.92",
+        "authenticity_status": "GENUINE",
+        "evidence_strength": 5,
+        "source_supports_claim": True,
+        "metric_link_exists": False,
+        "semantic_mismatch": True,
+        "conflict_detected": False,
+    }
+    eval_sem = HardVerifiedGate.evaluate(sem_item)
+    assert_test(
+        eval_sem["final_status"] == "NOT_VERIFIED" and not eval_sem["passes_gate"],
+        "Semantic metric mismatch blocks VERIFIED via Rule 10",
+        f"Got: {eval_sem['final_status']}"
+    )
+
+    # Test 17: Unconfirmed NAAC manual version blocks VERIFIED via Rule 10
+    unconf_item = {
+        "metric_id": "1.2.2",
+        "artifact_found": True,
+        "artifact_identifiable": True,
+        "exact_page_exists": True,
+        "page_number": 20,
+        "total_pages": 105,
+        "extracted_text": "1.2.2 Choice Based Credit System Response: 100",
+        "authenticity_status": "GENUINE",
+        "evidence_strength": 5,
+        "source_supports_claim": True,
+        "metric_link_exists": True,
+        "manual_confirmed": False,
+        "conflict_detected": False,
+    }
+    eval_unconf = HardVerifiedGate.evaluate(unconf_item)
+    assert_test(
+        eval_unconf["final_status"] == "NOT_VERIFIED" and not eval_unconf["passes_gate"],
+        "Unconfirmed NAAC manual version blocks VERIFIED via Rule 10",
+        f"Got: {eval_unconf['final_status']}"
+    )
+
+    # Test 18: External 'View Document' SSR claim (SECONDARY_REFERENCE) caps at PARTIALLY_VERIFIED
+    ext_reg = build_registry_from_pipeline(
+        [{
+            "metric_id": "1.2.1",
+            "sub_criterion": "1.2",
+            "claim": "SSR QIF Response on Page 20; external View Document pending",
+            "source_page": 20,
+            "evidence_snippet": "1.2.1 Percentage of new Courses introduced Response: 52.92 File Description View Document",
+            "claim_status": "FOUND",
+            "supporting_doc_status": "PARTIAL",
+            "external_artifact_only": True,
+            "confidence": 82,
+            "evidence_strength": 3
+        }],
+        False, 102, "vimal_jyothi.pdf", total_pages=105,
+        page_texts={"20": "1.2.1 Percentage of new Courses introduced Response: 52.92 File Description View Document"}
+    )
+    assert_test(
+        len(ext_reg) == 1 and ext_reg[0]["backend_verified_status"] == "PARTIALLY_VERIFIED" and ext_reg[0]["provenance_type"] == "SECONDARY_REFERENCE",
+        "Unattached 'View Document' SSR claim caps at PARTIALLY_VERIFIED (SECONDARY_REFERENCE)",
+        f"Got: {ext_reg[0]['backend_verified_status'] if ext_reg else 'None'}"
+    )
+
+    # Test 19: SHAP with 50.0 baseline produces -10.0 governance contribution when G=0 and weighted total matches
+    shap_50 = compute_exact_shapley(
+        {"completeness": 45.0, "relevance": 78.0, "humanValidation": 0.0, "docQuality": 97.0, "consistency": 40.0},
+        baseline=50.0,
+        label="Criteria 1 & 2"
+    )
+    gov_contrib = next((c["shap_value"] for c in shap_50["feature_contributions"] if "Governance" in c["feature"]), 0.0)
+    expected_50 = 0.35 * 45.0 + 0.25 * 78.0 + 0.0 + 0.10 * 97.0 + 0.10 * 40.0
+    assert_test(
+        abs(gov_contrib - (-10.0)) < 0.05 and abs(shap_50["predicted_score"] - expected_50) < 0.05 and abs(shap_50["efficiency_error"]) < 0.01,
+        "SHAP 50.0 baseline yields -10.0 governance delta when pending and exact Score match",
+        f"gov={gov_contrib}, pred={shap_50['predicted_score']}, expected={expected_50}"
+    )
+
     print("\n===============================================================")
     print(f" RESULT: {passed_count}/{total_count} tests passed.")
     print("===============================================================")

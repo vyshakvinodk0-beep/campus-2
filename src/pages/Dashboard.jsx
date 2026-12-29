@@ -708,12 +708,11 @@ const Dashboard = ({ isDemoMode }) => {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="p-3.5 rounded-2xl bg-gradient-to-br from-amber-50 to-orange-50 border border-amber-200 space-y-1">
-              <span className="text-[10px] font-bold uppercase text-amber-700">Projected NAAC Grade</span>
-              <p className="text-2xl font-black text-amber-900">A++</p>
-              <p className="text-[10px] text-amber-700 font-semibold">Equivalent CGPA: 4.00 / 4.00</p>
+              <span className="text-[10px] font-bold uppercase text-amber-700">Internal Readiness Tier</span>
+              <p className="text-2xl font-black text-amber-900">{data.total_documents > 0 ? (data.readiness_grade || 'N/A') : 'N/A'}</p>
+              <p className="text-[10px] text-amber-700 font-semibold">Internal Readiness Equiv.: {Number(data.overall_cgpa || 0).toFixed(2)} / 4.00</p>
             </div>
             <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 space-y-1">
-              <span className="text-[10px] font-bold uppercase text-blue-700">Criterion 1 Score</span>
               <span className="text-[10px] font-bold uppercase text-blue-700">Criteria 1 &amp; 2 Score</span>
               <p className="text-2xl font-black text-blue-900">{Math.round(overall_quality_score)} / 100</p>
               <p className="text-[10px] text-blue-600 font-semibold">{overall_quality_score >= 85 ? 'Audit Ready' : 'In Review'}</p>
@@ -969,10 +968,10 @@ const Dashboard = ({ isDemoMode }) => {
             </button>
           </div>
           <p className="text-2xl font-black text-emerald-600">
-            {score_breakdown?.completeness !== undefined ? Number(score_breakdown.completeness).toFixed(1) : '86.0'}%
+            {score_breakdown?.completeness !== undefined ? Number(score_breakdown.completeness).toFixed(1) : '0.0'}%
           </p>
           <p className="text-[11px] text-slate-500 font-medium">
-            {evidence_checklist?.available || 43} / {evidence_checklist?.required_total || 52} Required Evidence Found
+            {evidence_checklist?.available ?? 0} verified ({evidence_checklist?.partial ?? 0} partial) / {evidence_checklist?.required_total ?? 0} Checkpoints
           </p>
 
           {activeTooltip === 'ec' && (
@@ -995,7 +994,9 @@ const Dashboard = ({ isDemoMode }) => {
             </button>
           </div>
           <p className="text-2xl font-black text-purple-600">
-            {score_breakdown?.validation !== undefined ? Number(score_breakdown.validation).toFixed(1) : '78.0'}%
+            {(score_breakdown?.humanValidation ?? score_breakdown?.validation) !== undefined
+              ? Number(score_breakdown?.humanValidation ?? score_breakdown?.validation).toFixed(1)
+              : '0.0'}%
           </p>
           <p className="text-[11px] text-slate-500 font-medium">Verified by HOD / Principal</p>
 
@@ -1019,14 +1020,13 @@ const Dashboard = ({ isDemoMode }) => {
             </button>
           </div>
           <p className="text-2xl font-black text-blue-600">
-            {score_breakdown?.relevance !== undefined ? Number(score_breakdown.relevance).toFixed(1) : '88.5'}%
+            {score_breakdown?.relevance !== undefined ? Number(score_breakdown.relevance).toFixed(1) : '0.0'}%
           </p>
           <p className="text-[11px] text-slate-500 font-medium">Evidence Linking Confidence</p>
 
           {activeTooltip === 'ci' && (
             <div className="p-3 rounded-xl bg-slate-900 text-white text-xs font-medium space-y-1 shadow-xl absolute z-20 top-full left-0 right-0 mt-1 border border-slate-700">
               <p className="font-bold text-blue-300">Evidence Confidence Meaning:</p>
-              <p>How confidently the system linked uploaded evidence to the relevant Criterion 1 requirement.</p>
               <p>How confidently the system linked uploaded evidence to the relevant Criteria 1 &amp; 2 requirement.</p>
             </div>
           )}

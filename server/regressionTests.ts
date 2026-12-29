@@ -3,9 +3,10 @@
  * Evidence Integrity & Anti-Hallucination Verification Suite
  */
 
-import { HardVerifiedGate, ConsistencyValidator, EvidenceRegistryItem } from './evidenceRegistry';
+import { HardVerifiedGate, ConsistencyValidator, EvidenceRegistryItem, buildRegistryFromPipeline } from './evidenceRegistry';
 import { calculateDeterministicScore, db } from './db';
-import { generateCsvReport } from './reports';
+import { generateCsvReport, evaluateDocumentReport } from './reports';
+import { detectNaacManualProfile, getScopedKnowledgeBase, computeExactShapley } from './agenticPipeline';
 
 let passedCount = 0;
 let totalCount = 0;
@@ -267,6 +268,133 @@ assert(
   auditResult.overall_readiness_pct <= 50,
   'reverifyDocumentGrounding evaluates honest scores from actual evidence without false 100% inflation',
   `Got readiness index: ${auditResult.overall_readiness_pct}%`
+);
+
+// -----------------------------------------------------------------
+// Test 13: NAAC Manual Detection differentiates Pre-2020 Affiliated, Revised Affiliated, Autonomous & Ambiguous
+// -----------------------------------------------------------------
+const pre2020Profile = detectNaacManualProfile(
+  'Affiliated to APJ Abdul Kalam Technological University (KTU). 1.1.2 Number of certificate/diploma program introduced. 1.2.1 Percentage of new Courses introduced. 1.2.2 Percentage of programs in which Choice Based Credit System (CBCS). 1.3.2 Number of value added courses. 2.1.1 Average percentage of students from other States and Countries. 2.1.2 Average Enrollment percentage. 2.6.2 Attainment of program outcomes. 2.6.3 Average pass percentage of Students.'
+);
+const revisedAffProfile = detectNaacManualProfile(
+  'Affiliated to Anna University. 1.2.1 Number of certificate/value added courses offered. 1.2.2 Percentage of students enrolled in certificate courses. 1.3.2 Percentage of students undertaking project work. 2.1.1 Enrolment percentage. 2.1.2 Percentage of seats filled against seats reserved. 2.6.2 Pass percentage of final year students.'
+);
+const autoProfile = detectNaacManualProfile(
+  'XYZ Autonomous College is an autonomous college. 1.1.2 Percentage of programmes where syllabus revision was carried out. 1.1.3 Average percentage of courses having focus on employability entrepreneurship. 1.2.2 Choice Based Credit System.'
+);
+const ambigProfile = detectNaacManualProfile('This short general campus policy handbook describes student discipline rules only.');
+assert(
+  pre2020Profile.manualFamily === 'AFFILIATED_PRE2020_RAF' &&
+  !pre2020Profile.requiresManualConfirmation &&
+  revisedAffProfile.manualFamily === 'AFFILIATED_REVISED_RAF' &&
+  autoProfile.manualFamily === 'AUTONOMOUS_COLLEGE_UNIVERSITY' &&
+  ambigProfile.manualFamily === 'UNIDENTIFIED_MANUAL' &&
+  ambigProfile.requiresManualConfirmation &&
+  getScopedKnowledgeBase('AFFILIATED_PRE2020_RAF').length === 34 &&
+  getScopedKnowledgeBase('AFFILIATED_REVISED_RAF').length === 20,
+  'detectNaacManualProfile & getScopedKnowledgeBase distinguish all 3 manual families + ambiguous confirmation flag',
+  `Got pre=${pre2020Profile.manualFamily}, rev=${revisedAffProfile.manualFamily}, auto=${autoProfile.manualFamily}, ambig=${ambigProfile.manualFamily}`
+);
+
+// -----------------------------------------------------------------
+// Test 14: Semantic mismatch & unconfirmed manual block VERIFIED
+// -----------------------------------------------------------------
+const semEval = HardVerifiedGate.evaluate({
+  metric_id: '1.2.1',
+  artifact_found: true,
+  artifact_identifiable: true,
+  exact_page_exists: true,
+  page_number: 20,
+  total_pages: 105,
+  extracted_text: '1.2.1 Percentage of new Courses introduced Response: 52.92',
+  authenticity_status: 'GENUINE',
+  evidence_strength: 5,
+  source_supports_claim: true,
+  metric_link_exists: false,
+  semantic_mismatch: true
+});
+const unconfEval = HardVerifiedGate.evaluate({
+  metric_id: '1.2.2',
+  artifact_found: true,
+  artifact_identifiable: true,
+  exact_page_exists: true,
+  page_number: 20,
+  total_pages: 105,
+  extracted_text: '1.2.2 Choice Based Credit System Response: 100',
+  authenticity_status: 'GENUINE',
+  evidence_strength: 5,
+  source_supports_claim: true,
+  metric_link_exists: true,
+  manual_confirmed: false
+});
+assert(
+  semEval.final_status === 'NOT_VERIFIED' && !semEval.passes_gate &&
+  unconfEval.final_status === 'NOT_VERIFIED' && !unconfEval.passes_gate,
+  'Semantic mismatch & unresolved manual version block VERIFIED',
+  `sem=${semEval.final_status}, unconf=${unconfEval.final_status}`
+);
+
+// -----------------------------------------------------------------
+// Test 15: Unattached 'View Document' SSR claim caps at PARTIALLY_VERIFIED
+// -----------------------------------------------------------------
+const partialReg = buildRegistryFromPipeline(
+  [{
+    metric_id: '1.2.1',
+    sub_criterion: '1.2',
+    claim: 'SSR claim only; View Document pending',
+    source_page: 20,
+    evidence_snippet: '1.2.1 Percentage of new Courses introduced Response: 52.92 File Description View Document',
+    claim_status: 'FOUND',
+    supporting_doc_status: 'PARTIAL',
+    external_artifact_only: true,
+    confidence: 80,
+    evidence_strength: 3
+  }],
+  false, 999, 'test_ssr.pdf', 105,
+  { '20': '1.2.1 Percentage of new Courses introduced Response: 52.92 File Description View Document' }
+);
+assert(
+  partialReg.length === 1 && partialReg[0].backend_verified_status === 'PARTIALLY_VERIFIED' && partialReg[0].provenance_type === 'SECONDARY_REFERENCE',
+  'External View Document SSR claim never falsely passes as VERIFIED',
+  `Got: ${partialReg[0]?.backend_verified_status}`
+);
+
+// -----------------------------------------------------------------
+// Test 16: Score clamping & exact 32-subset SHAP 50.0 baseline consistency
+// -----------------------------------------------------------------
+const clampedScore = calculateDeterministicScore({
+  completeness: 150,
+  relevance: -20,
+  human_validation_score: 120,
+  text_quality_score: 105,
+  conflicts_count: 0,
+  evidence_verified_count: 10,
+  evidence_total_count: 10
+});
+const shap50 = computeExactShapley({
+  completeness: 45,
+  relevance: 75,
+  humanValidation: 0,
+  docQuality: 96,
+  consistency: 40
+}, 50.0, 'Regression');
+const govFeature = shap50.feature_contributions.find((f: any) => String(f.feature).includes('Governance'));
+assert(
+  clampedScore.completeness === 100 && clampedScore.relevance === 0 && clampedScore.humanValidation === 100 && clampedScore.finalScore <= 100 &&
+  shap50.subsets_evaluated === 32 && Math.abs((govFeature?.shap_value || 0) - (-10.0)) < 0.05 && Math.abs(shap50.efficiency_error) < 0.01,
+  'Factor scores clamp cleanly to [0,100] and 50.0-baseline SHAP matches exact -10.0 Governance delta',
+  `clamped=${clampedScore.finalScore}, govShap=${govFeature?.shap_value}, err=${shap50.efficiency_error}`
+);
+
+// -----------------------------------------------------------------
+// Test 17: Honest N/A grade points & Internal Readiness Equiv. terminology in report & CSV
+// -----------------------------------------------------------------
+const reportEmpty = evaluateDocumentReport('Unit Test HEI');
+const hasFakeGp35 = reportEmpty.metrics.some(m => m.grade_point === 3.5 || m.grade_point === 4.0);
+assert(
+  !hasFakeGp35 && !csvOutput.includes('3.5/4.0') && !csvOutput.includes('CrGPA'),
+  'Reports never fabricate 3.5/4.0 grade points or CrGPA terminology',
+  `hasFakeGp=${hasFakeGp35}`
 );
 
 console.log('\n===============================================================');

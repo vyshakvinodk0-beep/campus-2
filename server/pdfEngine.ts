@@ -62,6 +62,18 @@ export interface ExtractedPage {
   usedOcr?: boolean;
   ocrEngine?: string;
   ocrConfidence: number;
+  isDvvDeviationPage?: boolean;
+}
+
+export interface TextQualityBreakdown {
+  coverageScore: number;
+  densityScore: number;
+  cleanlinessScore: number;
+  ocrClarityScore: number;
+  readablePages: number;
+  totalPages: number;
+  avgWordsPerReadablePage: number;
+  formulaSummary: string;
 }
 
 export interface DocumentAnalysisResult {
@@ -111,6 +123,7 @@ export interface DocumentAnalysisResult {
   pages: ExtractedPage[];
   extractedFullText: string;
   textQualityScore: number;
+  textQualityBreakdown?: TextQualityBreakdown;
   ocrQualityScore: number;
   readabilityScore: number;
 }
@@ -168,9 +181,9 @@ function classifyPageContent(pageNum: number, rawText: string): ExtractedPage {
   }
   const matchedSignals = [...demoMatched, ...authenticMatched];
 
-  // Detect exact NAAC metric headers on this page (e.g. 1.1.1, 1.2.1, 1.2.2, 1.3.1, 1.3.2, 1.4.1)
+  // Detect exact NAAC metric headers on this page across Criteria 1 & 2 (e.g. 1.1.1-1.4.2, 2.1.1-2.7.1 including 2.3.4, 2.4.4, 2.4.5, 2.5.4)
   const metricHeaders: string[] = [];
-  const metricHeaderMatches = text.match(/(?<![\d.])(?:1\.[1-4]\.[1-4]|2\.[1-7]\.[1-3])(?![\d.])/g);
+  const metricHeaderMatches = text.match(/(?<![\d.])(?:1\.[1-4]\.[1-9]|2\.[1-7]\.[1-9])(?![\d.])/g);
   if (metricHeaderMatches) {
     for (const m of metricHeaderMatches) {
       if (!metricHeaders.includes(m)) metricHeaders.push(m);
@@ -506,12 +519,15 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
         p.rank = (p.metricHeaders?.length || 0) > 0 ? 'HIGH_RELEVANCE' : 'MEDIUM_RELEVANCE';
       } else if (detectedCriterionSection === 'ANNEXURE') {
         p.criterion = 'ANNEXURE';
-        if ((p.metricHeaders?.length || 0) > 0) {
+        p.isDvvDeviationPage = lower.includes('metrics level deviations') || lower.includes('deviation details') || (lower.includes('dvv') && lower.includes('hei input'));
+        if ((p.metricHeaders?.length || 0) > 0 && !p.isDvvDeviationPage) {
           p.isCriterion1Relevant = p.metricHeaders!.some(m => m.startsWith('1.'));
           p.isCriterion2Relevant = p.metricHeaders!.some(m => m.startsWith('2.'));
           p.rank = 'HIGH_RELEVANCE';
         } else {
           p.isCriterion1Relevant = false;
+          p.isCriterion2Relevant = false;
+          p.rank = p.isDvvDeviationPage ? 'MEDIUM_RELEVANCE' : 'LOW_RELEVANCE';
         }
       } else {
         p.criterion = detectedCriterionSection;
@@ -572,10 +588,51 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
   }
 
   const trimmedWords = fullText.trim() ? fullText.trim().split(/\s+/).length : 0;
-  const earlyAvgWordsPerPage = totalPages > 0 ? trimmedWords / totalPages : 0;
+  const totalPagesSafe = Math.max(1, totalPages);
+  const readablePages = pages.filter(p => (p.text || '').trim().split(/\s+/).filter(Boolean).length >= 15);
+  const coverageRatio = readablePages.length / totalPagesSafe;
+  const coverageScore = Math.round(coverageRatio * 30 * 10) / 10;
+
+  const readableWords = readablePages.reduce((sum, p) => sum + ((p.text || '').trim().split(/\s+/).filter(Boolean).length), 0);
+  const avgWordsPerReadablePage = readablePages.length > 0 ? readableWords / readablePages.length : 0;
+  const densityScore = Math.round(Math.min(25, (avgWordsPerReadablePage / 240) * 25) * 10) / 10;
+
+  const sampleForClean = fullText.slice(0, 120000);
+  const cleanChars = (sampleForClean.match(/[A-Za-z0-9\s.,;:'"()\/%\-–—&+]/g) || []).length;
+  const brokenChars = (sampleForClean.match(/[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F]/g) || []).length;
+  const cleanRatio = sampleForClean.length > 0 ? Math.max(0, Math.min(1, (cleanChars - brokenChars * 5) / sampleForClean.length)) : 0;
+  const cleanlinessScore = Math.round(cleanRatio * 25 * 10) / 10;
+
+  const measuredTextPages = pages.filter(p => !p.usedOcr && !p.needsOcr && (p.text || '').trim().length > 0).length;
+  const measuredOcrPages = pages.filter(p => p.usedOcr || p.needsOcr).length;
+  const effectiveTextPages = usedPython && pyTextPagesCount > 0 ? pyTextPagesCount : measuredTextPages;
+  const effectiveOcrPages = usedPython ? pyOcrPagesCount : measuredOcrPages;
+  const avgConfForOcr = pyAvgOcrConf !== null
+    ? pyAvgOcrConf
+    : (effectiveOcrPages > 0
+        ? pages.filter(p => p.usedOcr || p.needsOcr).reduce((s, p) => s + (p.ocrConfidence || 0), 0) / effectiveOcrPages
+        : 0);
+  const ocrFactor = Math.max(0, Math.min(1, avgConfForOcr / 100));
+  const clarityRaw = totalPagesSafe > 0
+    ? ((effectiveTextPages * 1.0 + effectiveOcrPages * ocrFactor) / totalPagesSafe) * 20
+    : 0;
+  const ocrPenalty = ocrWarnings.length > 0 ? Math.min(5, ocrWarnings.length * 1.5) : 0;
+  const ocrClarityScore = Math.round(Math.max(0, Math.min(20, clarityRaw - ocrPenalty)) * 10) / 10;
+
+  const textQualityBreakdown: TextQualityBreakdown = {
+    coverageScore,
+    densityScore,
+    cleanlinessScore,
+    ocrClarityScore,
+    readablePages: readablePages.length,
+    totalPages,
+    avgWordsPerReadablePage: Math.round(avgWordsPerReadablePage),
+    formulaSummary: 'Page Coverage (30%) + Word Density (25%) + Character Cleanliness (25%) + Extraction/OCR Clarity (20%)'
+  };
+
   const textQualityScore = trimmedWords === 0
     ? 0
-    : Math.min(99, Math.max(20, Math.round(40 + Math.min(59, earlyAvgWordsPerPage / 4))));
+    : Math.min(99, Math.max(10, Math.round(coverageScore + densityScore + cleanlinessScore + ocrClarityScore)));
 
   const demoSignalsSet = new Set<string>();
   const authenticSignalsSet = new Set<string>();
@@ -869,6 +926,7 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
     pages,
     extractedFullText: fullText,
     textQualityScore,
+    textQualityBreakdown,
     ocrQualityScore,
     readabilityScore
   };

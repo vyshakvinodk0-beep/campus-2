@@ -72,6 +72,7 @@ export const authAPI = {
   listUsers: () => api.get('/auth/users'),
   getUsers: () => api.get('/auth/users'),
   updateUserRole: (userId, role, isActive = true) => api.post('/auth/users/update-role', { user_id: userId, role, is_active: isActive }),
+  deleteUser: (userId) => api.delete(`/auth/users/${userId}`),
 };
 
 export const documentAPI = {

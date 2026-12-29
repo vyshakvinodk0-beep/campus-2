@@ -2,10 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { analyticsAPI } from '../services/api';
-import { 
-  LayoutDashboard, Table, Files, AlertTriangle, Inbox, 
-  FileText, ShieldCheck, Users, Sparkles, BookOpen, Layers, 
-  HelpCircle, CheckCircle2, ChevronRight 
+import {
+  LayoutDashboard, Table, Files, AlertTriangle, Inbox,
+  FileText, ShieldCheck, Users, Sparkles, BookOpen, Layers,
+  HelpCircle, CheckCircle2, ChevronRight
 } from 'lucide-react';
 
 const Sidebar = () => {
@@ -35,7 +35,7 @@ const Sidebar = () => {
         const score = typeof d.overall_quality_score === 'number' ? d.overall_quality_score : 0.0;
         setReadinessScore(score);
       }
-    }).catch(() => {});
+    }).catch(() => { });
     return () => { mounted = false; };
   }, [user?.id]);
 
@@ -86,10 +86,9 @@ const Sidebar = () => {
                 to={item.to}
                 end={item.exact}
                 className={({ isActive }) =>
-                  `flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${
-                    isActive
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                  `flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-xs font-bold transition-all ${isActive
+                    ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                   }`
                 }
               >
@@ -113,10 +112,9 @@ const Sidebar = () => {
               key={sc.code}
               to={`/sub-criterion/${sc.code}`}
               className={({ isActive }) =>
-                `flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                  isActive
-                    ? 'bg-blue-50 text-blue-700 font-bold border border-blue-200'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                `flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${isActive
+                  ? 'bg-blue-50 text-blue-700 font-bold border border-blue-200'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`
               }
             >
@@ -139,10 +137,9 @@ const Sidebar = () => {
               key={sc.code}
               to={`/sub-criterion/${sc.code}`}
               className={({ isActive }) =>
-                `flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
-                  isActive
-                    ? 'bg-indigo-50 text-indigo-700 font-bold border border-indigo-200'
-                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                `flex items-center justify-between px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors ${isActive
+                  ? 'bg-indigo-50 text-indigo-700 font-bold border border-indigo-200'
+                  : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                 }`
               }
             >
@@ -168,10 +165,10 @@ const Sidebar = () => {
               {user?.role === 'Administrator'
                 ? 'System Admin'
                 : user?.role === 'Principal'
-                ? 'Principal / IQAC'
-                : user?.role === 'HOD'
-                ? `HOD (${user?.department || 'Dept'})`
-                : 'Faculty Member'}
+                  ? 'Principal / IQAC'
+                  : user?.role === 'HOD'
+                    ? `HOD (${user?.department || 'Dept'})`
+                    : 'Faculty Member'}
             </div>
           </div>
         </div>
@@ -179,15 +176,14 @@ const Sidebar = () => {
         <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-[11px] space-y-2">
           <div className="flex items-center justify-between">
             <span className="font-bold text-slate-800">Criteria 1 &amp; 2 Scope</span>
-            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-              readinessScore >= 80 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-            }`}>
+            <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${readinessScore >= 80 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
+              }`}>
               {readinessScore.toFixed(1)}% Ready
             </span>
           </div>
           <div className="text-slate-500 space-y-0.5 text-[10px]">
             <p>• Weightage: <strong>450 / 1000 Pts</strong></p>
-            <p>• Est. Tier: <strong>{readinessScore === 0 ? 'No Data' : (readinessScore >= 85 ? 'Est. A++' : readinessScore >= 75 ? 'Est. A+' : readinessScore >= 65 ? 'Est. B++' : 'Developing')}</strong></p>
+            <p>• Internal Tier: <strong>{readinessScore === 0 ? 'No Data' : (readinessScore >= 85 ? 'Est. A++ (Internal)' : readinessScore >= 75 ? 'Est. A (Internal)' : readinessScore >= 65 ? 'Est. B++ (Internal)' : 'Developing (Internal)')}</strong></p>
             <p>• Quality Gate: <strong>{qgSummary.total > 0 ? `${qgSummary.passed}/${qgSummary.total} ${qgSummary.status}` : 'Pending Upload'}</strong></p>
           </div>
         </div>

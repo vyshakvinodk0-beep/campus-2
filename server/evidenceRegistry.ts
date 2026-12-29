@@ -19,12 +19,12 @@ export interface NumberProvenance {
   verification_status: 'SOURCE_VERIFIED' | 'UNVERIFIED' | 'CALCULATED_FROM_VERIFIED';
 }
 
-export type BackendVerifiedStatus = 
-  | 'VERIFIED' 
-  | 'PARTIALLY_VERIFIED' 
-  | 'NOT_VERIFIED' 
-  | 'MISSING' 
-  | 'CONFLICTING' 
+export type BackendVerifiedStatus =
+  | 'VERIFIED'
+  | 'PARTIALLY_VERIFIED'
+  | 'NOT_VERIFIED'
+  | 'MISSING'
+  | 'CONFLICTING'
   | 'DEMONSTRATION_ONLY';
 
 export interface EvidenceRegistryItem {
@@ -50,6 +50,8 @@ export interface EvidenceRegistryItem {
   authenticity_status: 'GENUINE' | 'DEMONSTRATION' | 'UNKNOWN';
   exact_page_exists: boolean;
   metric_link_exists: boolean;
+  semantic_mismatch?: boolean;
+  manual_confirmed?: boolean;
   conflict_detected: boolean;
   duplicate_of?: string;
   confidence: number | null;
@@ -175,9 +177,14 @@ export class HardVerifiedGate {
       return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
     }
 
-    // Rule 10: Metric Relevance Link
-    if (!item.metric_link_exists) {
-      reasons.push('Documentary artifact is not directly mapped to the NAAC metric requirement.');
+    // Rule 10: Metric Relevance Link, Semantic Alignment & Manual Version Confirmation
+    if (!item.metric_link_exists || item.semantic_mismatch) {
+      reasons.push('Metric-to-evidence semantic mismatch: extracted passage does not align semantically with the applicable NAAC metric definition.');
+      return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
+    }
+
+    if (item.manual_confirmed === false) {
+      reasons.push('NAAC manual version is unidentified or ambiguous for this metric; human confirmation is required prior to verification.');
       return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
     }
 
@@ -187,11 +194,16 @@ export class HardVerifiedGate {
       return { final_status: 'CONFLICTING', reasons, passes_gate: false };
     }
 
-    // Rule 12: Strength Assessment
+    // Rule 12: Strength & Primary Artifact Grounding Assessment
     const strength = item.evidence_strength ?? 0;
     if (strength <= 1) {
       reasons.push(`Evidence strength is too low (${strength}/5). Insufficient documentary weight.`);
       return { final_status: 'NOT_VERIFIED', reasons, passes_gate: false };
+    }
+
+    if (item.provenance_type === 'SECONDARY_REFERENCE') {
+      reasons.push('Authentic SSR QIF response found on cited page, but referenced external supporting artifact ("View Document") has not been uploaded or inspected locally.');
+      return { final_status: 'PARTIALLY_VERIFIED', reasons, passes_gate: false };
     }
 
     if (strength === 2 || strength === 3) {
@@ -223,7 +235,7 @@ export class ConsistencyValidator {
     // 2. Deterministic Fallback
     const errors: string[] = [];
     const verifiedItems = registry.filter(i => i.backend_verified_status === 'VERIFIED');
-    
+
     // Check 1: Verified items must have positive page numbers and extracted text
     for (const item of verifiedItems) {
       if (!item.page_number || item.page_number <= 0) {
@@ -234,6 +246,15 @@ export class ConsistencyValidator {
       }
       if (item.authenticity_status === 'DEMONSTRATION') {
         errors.push(`Integrity error: Metric ${item.metric_id} is marked VERIFIED but document is DEMONSTRATION.`);
+      }
+      if (item.semantic_mismatch) {
+        errors.push(`Integrity error: Metric ${item.metric_id} is marked VERIFIED despite semantic mismatch.`);
+      }
+      if (item.manual_confirmed === false) {
+        errors.push(`Integrity error: Metric ${item.metric_id} is marked VERIFIED with unconfirmed manual version.`);
+      }
+      if (item.provenance_type === 'SECONDARY_REFERENCE') {
+        errors.push(`Integrity error: Metric ${item.metric_id} is marked VERIFIED on external unuploaded reference only.`);
       }
     }
 
@@ -276,6 +297,9 @@ export function buildRegistryFromPipeline(
     checkpoint_name?: string;
     ai_verification_status?: string;
     conflict_detected?: boolean;
+    semantic_mismatch?: boolean;
+    manual_confirmed?: boolean;
+    external_artifact_only?: boolean;
   }>,
   isDemo: boolean,
   documentId: number | string,
@@ -306,15 +330,26 @@ export function buildRegistryFromPipeline(
 
     const hasClaim = ev.claim_status === 'FOUND';
     const isConflict = Boolean(ev.conflict_detected) || ev.evidence_status === 'CONFLICTING';
-    const isArtifactVerified = ev.claim_vs_artifact_status === 'ARTIFACT_VERIFIED' || ev.supporting_doc_status === 'VERIFIED';
-    const artifactFound = !isDemo && (isArtifactVerified || isConflict) && hasSnippet;
+    const isSemanticMismatch = Boolean(ev.semantic_mismatch) || ev.ai_verification_status === 'AI_SEMANTIC_MISMATCH';
+    const manualConfirmed = ev.manual_confirmed !== false;
+    const isArtifactVerified = (ev.claim_vs_artifact_status === 'ARTIFACT_VERIFIED' || ev.supporting_doc_status === 'VERIFIED') && !ev.external_artifact_only;
+    const isPartialSsrClaim = ev.supporting_doc_status === 'PARTIAL' && !isSemanticMismatch;
+    const artifactFound = !isDemo && !isSemanticMismatch && (isArtifactVerified || isPartialSsrClaim || isConflict) && hasSnippet;
 
     const hasConcreteIdentifier = /\b(19\d\d|20\d\d|resolution|circular|no\.|dated|minutes|meeting|ref|response|\d+(?:\.\d+)?%|\d+\s+students|\d+\s+courses|department|affiliated|university|syllabus|curricul|program|assessment)\b/i.test(snippet);
     const artifactIdentifiable = artifactFound && (hasConcreteIdentifier || snippet.length >= 40);
 
-    const sourceSupportsClaim = hasSnippet && snippet.length > 20 && hasClaim;
-    const metricLinkExists = Boolean(ev.metric_id);
+    const sourceSupportsClaim = hasSnippet && snippet.length > 20 && hasClaim && !isSemanticMismatch;
+    const metricLinkExists = Boolean(ev.metric_id) && !isSemanticMismatch;
     const pageText = hasValidPage && pageTexts ? (pageTexts[String(pageNum)] || '') : '';
+
+    const provenanceType: EvidenceRegistryItem['provenance_type'] = isDemo
+      ? 'UNGROUNDED'
+      : (isArtifactVerified && !ev.external_artifact_only
+          ? 'PRIMARY_ARTIFACT'
+          : (isPartialSsrClaim || ev.external_artifact_only
+              ? 'SECONDARY_REFERENCE'
+              : (hasClaim ? 'INSTITUTIONAL_CLAIM' : 'UNGROUNDED')));
 
     const partialItem: Partial<EvidenceRegistryItem> = {
       evidence_id: evidenceId,
@@ -339,13 +374,13 @@ export function buildRegistryFromPipeline(
       authenticity_status: isDemo ? 'DEMONSTRATION' : 'GENUINE',
       exact_page_exists: hasValidPage,
       metric_link_exists: metricLinkExists,
+      semantic_mismatch: isSemanticMismatch,
+      manual_confirmed: manualConfirmed,
       conflict_detected: isConflict,
-      confidence: isDemo ? 0 : (ev.confidence ?? 0),
+      confidence: isDemo ? 0 : (ev.confidence ?? null),
       llm_proposed_status: ev.evidence_status || 'NOT_VERIFIED',
       evidence_strength: isDemo ? 0 : (ev.evidence_strength ?? 0),
-      provenance_type: isDemo
-        ? 'UNGROUNDED'
-        : (artifactFound ? 'PRIMARY_ARTIFACT' : (hasClaim ? 'INSTITUTIONAL_CLAIM' : 'UNGROUNDED')),
+      provenance_type: provenanceType,
       verification_notes: ev.verification_notes || ''
     };
 

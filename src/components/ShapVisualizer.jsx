@@ -197,10 +197,13 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
     });
   }, [allShapData, currentShap, activeSub]);
 
+  // Compute domain bounds for the diverging horizontal chart
   // Compute clean symmetric domain bounds for the diverging horizontal chart
   const maxAbsValue = useMemo(() => {
+    if (!chartData.length) return 10;
     if (!chartData.length) return 20;
     const maxVal = Math.max(...chartData.map(d => Math.abs(d.shap_value)));
+    return Math.max(Math.ceil(maxVal) + 2, 8);
     return Math.max(Math.ceil(maxVal / 10) * 10, 20);
   }, [chartData]);
 
@@ -304,6 +307,7 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
               <span>{meta.title}</span>
               <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-extrabold ${isSelected ? 'bg-purple-700/60 text-purple-100' : 'bg-slate-200/70 text-slate-600'
                 }`}>
+                {meta.predicted}%
                 {tabLabel}
               </span>
             </button>
@@ -315,11 +319,13 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
+            1. Baseline Impact
             1. Reference Baseline
           </span>
           <span className="text-xl font-black text-slate-900 mt-0.5 block">
             {baseScore.toFixed(1)}%
           </span>
+          <span className="text-[10px] text-slate-500">Uncalibrated institutional prior</span>
           <span className="text-[10px] text-slate-500">Benchmark prior threshold</span>
         </div>
 
@@ -331,17 +337,20 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
           <span className="text-xl font-black text-emerald-800 mt-0.5 block font-mono">
             +{totalPositive.toFixed(1)}%
           </span>
+          <span className="text-[10px] text-emerald-700">From authenticated BoS & matrices</span>
           <span className="text-[10px] text-emerald-700">Factors scoring above {baseScore.toFixed(0)}% benchmark</span>
         </div>
 
         <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-rose-700 flex items-center gap-1">
             <TrendingDown className="w-3 h-3 text-rose-600" />
+            3. Evidence Penalties
             3. Penalty Gaps Below Base
           </span>
           <span className="text-xl font-black text-rose-800 mt-0.5 block font-mono">
             {totalNegative > 0 ? `-${totalNegative.toFixed(1)}%` : '0.0%'}
           </span>
+          <span className="text-[10px] text-rose-700">Missing documentation deductions</span>
           <span className="text-[10px] text-rose-700">Missing governance or evidence gaps</span>
         </div>
 
@@ -354,7 +363,7 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
             {finalScore.toFixed(1)}%
           </span>
           <span className="text-[10px] text-purple-700 font-bold">
-            {finalScore >= 80 ? 'Grade A++ Alignment' : 'Actionable Gap Active'}
+            {finalScore >= 80 ? 'Internal Readiness Aligned' : 'Actionable Gap Active'}
           </span>
         </div>
       </div>
@@ -385,6 +394,7 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                 Diverging Feature Attribution Graph — {subTitle}
               </span>
               <span className="text-[11px] text-slate-500">
+                Green bars extend rightward (+ impact); red bars extend leftward (- penalty from baseline 0.0%).
                 Green bars extend rightward (+ boost above {baseScore.toFixed(1)}% benchmark); red bars extend leftward (- penalty below {baseScore.toFixed(1)}% benchmark).
               </span>
             </div>
@@ -517,8 +527,8 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
                   tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }}
                   stroke="#cbd5e1"
                 />
-                <YAxis 
-                  domain={[0, 100]} 
+                <YAxis
+                  domain={[0, 100]}
                   tickFormatter={(v) => `${v}%`}
                   tick={{ fontSize: 11, fill: '#64748b' }}
                   stroke="#cbd5e1"
@@ -640,6 +650,7 @@ const ShapVisualizer = ({ shapData, allShapData = null, selectedSub = '1.1', onS
       <div className="p-3.5 rounded-xl bg-blue-50/60 border border-blue-200 text-xs text-slate-700 flex items-start gap-2.5">
         <HelpCircle className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
         <p className="text-[11px] leading-relaxed">
+          <strong>Reviewer Note & Methodology:</strong> SHAP (SHapley Additive exPlanations) guarantees deterministic, game-theoretic credit attribution for each verified institutional document piece without black-box bias. Select any curriculum indicator (1.1, 1.2, 1.3, 1.4) or click "All Curricula" to review cross-indicator readiness for NAAC Criterion 1.
           <strong>Reviewer Note &amp; Methodology:</strong> SHAP (SHapley Additive exPlanations) guarantees deterministic, game-theoretic credit attribution for each verified institutional document piece without black-box bias. Select any sub-criterion indicator (1.1–1.4 or 2.1–2.7) or click &ldquo;All Sub-Criteria (1.1 - 2.7)&rdquo; to review cross-indicator readiness across NAAC Criteria 1 &amp; 2.
         </p>
       </div>

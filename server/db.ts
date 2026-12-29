@@ -165,6 +165,13 @@ export interface DocumentRecord {
   authenticity_classification?: 'DEMONSTRATION_ONLY' | 'SYNTHETIC_SAMPLE' | 'LIKELY_INSTITUTIONAL_AUTHENTICITY_NOT_VERIFIED' | 'GENUINE_INSTITUTIONAL';
   authenticity_signals?: string[];
   conflicts_count?: number;
+  manual_family?: string;
+  manual_version_label?: string;
+  institution_category?: string;
+  requires_manual_confirmation?: boolean;
+  analysis_version?: string;
+  approved_analysis_version?: string;
+  text_quality_breakdown?: any;
 }
 
 export interface EvidenceItem {
@@ -190,6 +197,12 @@ export interface EvidenceItem {
   checkpoint_id?: string;
   checkpoint_name?: string;
   ai_verification_status?: string;
+  semantic_mismatch?: boolean;
+  manual_confirmed?: boolean;
+  external_artifact_only?: boolean;
+  metric_question?: string;
+  institutional_response?: string;
+  extracted_numbers?: string[];
 }
 
 export interface DocumentConflict {
@@ -302,20 +315,29 @@ export interface ScoreBreakdown {
 export function syncGovernanceQualityGate(doc: DocumentRecord | undefined, checks: any[]): any[] {
   if (!doc || !Array.isArray(checks) || checks.length === 0) return checks || [];
   const hasRealHash = Boolean(doc.file_hash && doc.file_hash.length === 64);
-  const hodLabel = doc.hod_validated ? 'Approved' : 'Pending';
-  const principalLabel = doc.principal_validated ? 'Approved' : 'Pending';
+  const validVersionMatch = !doc.analysis_version || !doc.approved_analysis_version || doc.approved_analysis_version === doc.analysis_version;
+  const effHod = Boolean(doc.hod_validated && validVersionMatch);
+  const effPrincipal = Boolean(doc.principal_validated && validVersionMatch);
+  const hodLabel = effHod ? 'Approved' : 'Pending';
+  const principalLabel = effPrincipal ? 'Approved' : 'Pending';
 
   return checks.map((chk: any) => {
     if (chk.checkNumber !== 12) return chk;
     const status = !hasRealHash
       ? 'FAIL'
-      : (doc.hod_validated && doc.principal_validated ? 'PASS' : 'WARNING');
+      : (effHod && effPrincipal ? 'PASS' : 'WARNING');
     const details = !hasRealHash
       ? 'Missing SHA-256 document integrity digest.'
-      : `SHA-256 verified (${doc.file_hash!.slice(0, 12)}...). HOD: ${hodLabel}, Principal: ${principalLabel}.`;
+      : `SHA-256 verified (${doc.file_hash!.slice(0, 12)}...). HOD: ${hodLabel}, Principal: ${principalLabel} (+10 pts/approval; cannot override critical evidence failures).`;
     return { ...chk, status, details };
   });
 }
+
+const clampFactor = (val: unknown): number => {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Math.round(n * 10) / 10));
+};
 
 export function calculateDeterministicScore(params: {
   completeness?: number;
@@ -330,37 +352,40 @@ export function calculateDeterministicScore(params: {
   text_pages_count?: number;
   ocr_pages_count?: number;
 }): ScoreBreakdown {
-  const completeness = params.completeness !== undefined ? params.completeness : 0.0;
-  const relevance = params.relevance !== undefined ? params.relevance : 0.0;
+  const completeness = clampFactor(params.completeness !== undefined ? params.completeness : 0.0);
+  const relevance = clampFactor(params.relevance !== undefined ? params.relevance : 0.0);
 
-  let humanValidation = 0;
+  let rawGov = 0;
   if (params.human_validation_score !== undefined) {
-    humanValidation = params.human_validation_score;
+    rawGov = params.human_validation_score;
   } else if (params.validation_status === 'Fully Validated') {
-    humanValidation = 100.0;
+    rawGov = 100.0;
   } else if (params.validation_status === 'Pending Principal Validation') {
-    humanValidation = 50.0;
+    rawGov = 50.0;
   } else if (params.validation_status === 'Pending HOD Validation') {
-    humanValidation = 25.0;
+    rawGov = 25.0;
   } else {
-    humanValidation = 0.0;
+    rawGov = 0.0;
   }
+  const humanValidation = clampFactor(rawGov);
 
-  const docQuality = params.text_quality_score !== undefined ? params.text_quality_score : 0.0;
-  const conflictsCount = params.conflicts_count !== undefined ? params.conflicts_count : 0;
+  const docQuality = clampFactor(params.text_quality_score !== undefined ? params.text_quality_score : 0.0);
+  const conflictsCount = Math.max(0, Number(params.conflicts_count !== undefined ? params.conflicts_count : 0));
   const hasEvaluableEvidence = completeness > 0 || relevance > 0 || (params.evidence_verified_count || 0) > 0 || (params.evidence_partial_count || 0) > 0;
-  const consistency = (params.conflicts_count !== undefined && hasEvaluableEvidence)
-    ? (params.conflicts_count === 0 ? 100.0 : Math.max(0.0, 100.0 - params.conflicts_count * 15.0))
-    : 0.0;
+  const consistency = clampFactor(
+    (params.conflicts_count !== undefined && hasEvaluableEvidence)
+      ? (conflictsCount === 0 ? 100.0 : Math.max(0.0, 100.0 - conflictsCount * 15.0))
+      : 0.0
+  );
 
-  const weightedCompleteness = Math.round((0.35 * completeness) * 100) / 100;
-  const weightedRelevance = Math.round((0.25 * relevance) * 100) / 100;
-  const weightedHumanValidation = Math.round((0.20 * humanValidation) * 100) / 100;
-  const weightedDocQuality = Math.round((0.10 * docQuality) * 100) / 100;
-  const weightedConsistency = Math.round((0.10 * consistency) * 100) / 100;
+  const weightedCompleteness = Math.round(35 * completeness) / 100;
+  const weightedRelevance = Math.round(25 * relevance) / 100;
+  const weightedHumanValidation = Math.round(20 * humanValidation) / 100;
+  const weightedDocQuality = Math.round(10 * docQuality) / 100;
+  const weightedConsistency = Math.round(10 * consistency) / 100;
 
-  const rawScore = weightedCompleteness + weightedRelevance + weightedHumanValidation + weightedDocQuality + weightedConsistency;
-  const finalScore = Math.round(rawScore * 10) / 10;
+  const rawScore = Math.round((weightedCompleteness + weightedRelevance + weightedHumanValidation + weightedDocQuality + weightedConsistency) * 100) / 100;
+  const finalScore = Math.max(0, Math.min(100, Math.round(rawScore * 10) / 10));
   const cgpa = Math.round((finalScore * 4.0 / 100) * 100) / 100;
 
   let grade = 'F';
@@ -371,15 +396,15 @@ export function calculateDeterministicScore(params: {
   else if (finalScore >= 45) grade = 'B';
   else if (finalScore >= 35) grade = 'C';
 
-  const formula = 'Final Score = (Completeness × 0.35) + (Semantic Relevance × 0.25) + (Human Governance × 0.20) + (Document Extraction Quality × 0.10) + (Evidentiary Consistency × 0.10)';
+  const formula = 'S = 0.35C + 0.25M + 0.20G + 0.10Q + 0.10K (Project-defined heuristic readiness weights; NOT official NAAC statutory weights)';
 
   const completenessDetail = params.evidence_total_count !== undefined && params.evidence_total_count > 0
-    ? `Derived from ${params.evidence_verified_count || 0} verified checkpoints (× 1.0) and ${params.evidence_partial_count || 0} partial checkpoints (× 0.5) out of ${params.evidence_total_count} total evaluated checkpoints: ((${params.evidence_verified_count || 0}×1.0 + ${params.evidence_partial_count || 0}×0.5) / ${params.evidence_total_count}) × 100 = ${completeness.toFixed(1)}%. Weighted: ${completeness.toFixed(1)}% × 0.35 = ${weightedCompleteness.toFixed(2)}%.`
-    : `Percentage of NAAC Criterion 1 required evidence checkpoints verified in document (${completeness.toFixed(1)}% × 0.35 = ${weightedCompleteness.toFixed(2)}%).`;
+    ? `Project heuristic factor C: ${params.evidence_verified_count || 0} verified (x1.0) + ${params.evidence_partial_count || 0} partial (x0.5) of ${params.evidence_total_count} checkpoints = ${completeness.toFixed(1)}% (x0.35 = ${weightedCompleteness.toFixed(2)} pts).`
+    : `Evaluated evidence completeness (${completeness.toFixed(1)}% x 0.35 = ${weightedCompleteness.toFixed(2)} pts).`;
 
   const qualityDetail = params.text_pages_count !== undefined || params.ocr_pages_count !== undefined
-    ? `Digital text extraction fidelity (${params.text_pages_count || 0} digital text pages, ${params.ocr_pages_count || 0} OCR pages). Quality score = ${docQuality.toFixed(1)}% (${docQuality.toFixed(1)}% × 0.10 = ${weightedDocQuality.toFixed(2)}%).`
-    : `Quantifies character extraction clarity, typography stream consistency, and digital parsing reliability (${docQuality.toFixed(1)}% × 0.10 = ${weightedDocQuality.toFixed(2)}%).`;
+    ? `Multi-factor PDF quality across ${params.text_pages_count || 0} digital and ${params.ocr_pages_count || 0} OCR pages (coverage 30%, word density 25%, cleanliness 25%, extraction/OCR clarity 20%) = ${docQuality.toFixed(1)}% (x0.10 = ${weightedDocQuality.toFixed(2)} pts).`
+    : `Extraction quality (${docQuality.toFixed(1)}% x 0.10 = ${weightedDocQuality.toFixed(2)} pts).`;
 
   const components: ScoreComponentExplanation[] = [
     {
@@ -388,7 +413,7 @@ export function calculateDeterministicScore(params: {
       weightPercentage: '35%',
       rawScore: completeness,
       weightedScore: weightedCompleteness,
-      formula: `${completeness.toFixed(1)}% × 0.35 = ${weightedCompleteness.toFixed(2)}%`,
+      formula: `${completeness.toFixed(1)}% × 0.35 = ${weightedCompleteness.toFixed(2)} pts`,
       derivationDetails: completenessDetail
     },
     {
@@ -397,8 +422,8 @@ export function calculateDeterministicScore(params: {
       weightPercentage: '25%',
       rawScore: relevance,
       weightedScore: weightedRelevance,
-      formula: `${relevance.toFixed(1)}% × 0.25 = ${weightedRelevance.toFixed(2)}%`,
-      derivationDetails: `Average semantic matching confidence and RAG retrieval score across verified Criterion 1 metric citations (${relevance.toFixed(1)}% × 0.25 = ${weightedRelevance.toFixed(2)}%).`
+      formula: `${relevance.toFixed(1)}% × 0.25 = ${weightedRelevance.toFixed(2)} pts`,
+      derivationDetails: `Mean per-metric Evidence Grounding Confidence Index across non-mismatched matches (${relevance.toFixed(1)}% x 0.25 = ${weightedRelevance.toFixed(2)} pts).`
     },
     {
       name: 'Human Governance & Validation',
@@ -406,8 +431,8 @@ export function calculateDeterministicScore(params: {
       weightPercentage: '20%',
       rawScore: humanValidation,
       weightedScore: weightedHumanValidation,
-      formula: `${humanValidation.toFixed(1)}% × 0.20 = ${weightedHumanValidation.toFixed(2)}%`,
-      derivationDetails: `Statutory institutional human review: HOD physical verification (up to 50%) + Principal sign-off (up to 50%). Current raw governance status = '${params.validation_status || 'Pending HOD Validation'}' (${humanValidation.toFixed(1)}% × 0.20 = ${weightedHumanValidation.toFixed(2)}%).`
+      formula: `${humanValidation.toFixed(1)}% × 0.20 = ${weightedHumanValidation.toFixed(2)} pts`,
+      derivationDetails: `HOD approval (+10 readiness pts / +50% raw G) + Principal approval (+10 pts / +50% raw G), non-duplicable & version-bound. Status: '${params.validation_status || 'Pending'}' (${humanValidation.toFixed(1)}% -> ${weightedHumanValidation.toFixed(2)} pts).`
     },
     {
       name: 'Document Text & OCR Quality',
@@ -415,7 +440,7 @@ export function calculateDeterministicScore(params: {
       weightPercentage: '10%',
       rawScore: docQuality,
       weightedScore: weightedDocQuality,
-      formula: `${docQuality.toFixed(1)}% × 0.10 = ${weightedDocQuality.toFixed(2)}%`,
+      formula: `${docQuality.toFixed(1)}% × 0.10 = ${weightedDocQuality.toFixed(2)} pts`,
       derivationDetails: qualityDetail
     },
     {
@@ -424,8 +449,8 @@ export function calculateDeterministicScore(params: {
       weightPercentage: '10%',
       rawScore: consistency,
       weightedScore: weightedConsistency,
-      formula: `${consistency.toFixed(1)}% × 0.10 = ${weightedConsistency.toFixed(2)}%`,
-      derivationDetails: `Cross-page numerical & statutory entity audit. Detected ${conflictsCount} discrepancies across pages. Consistency score = ${consistency.toFixed(1)}% (${consistency.toFixed(1)}% × 0.10 = ${weightedConsistency.toFixed(2)}%).`
+      formula: `${consistency.toFixed(1)}% × 0.10 = ${weightedConsistency.toFixed(2)} pts`,
+      derivationDetails: `Cross-page and DVV deviation audit: ${conflictsCount} open flag(s) across pages -> ${consistency.toFixed(1)}% (x0.10 = ${weightedConsistency.toFixed(2)} pts).`
     }
   ];
 
@@ -1259,12 +1284,17 @@ class DatabaseStore {
       const partial = dEv.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
       const total = dEv.length;
       const completeness = total > 0 ? Math.min(100, Math.round(((verified + partial * 0.5) / total) * 100)) : 0;
-      const verifiedConf = dEv.filter(e => e.evidence_status === 'VERIFIED' && e.confidence !== null);
+      const verifiedConf = dEv.filter(e =>
+        (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED' || e.evidence_status === 'CONFLICTING') &&
+        !e.semantic_mismatch &&
+        e.confidence !== null
+      );
       const relevance = verifiedConf.length > 0
         ? Math.round(verifiedConf.reduce((s, e) => s + ((Number(e.confidence) <= 1 ? Number(e.confidence) * 100 : Number(e.confidence)) || 0), 0) / verifiedConf.length)
         : 0;
       const docConfs = confs.filter(c => c.source_document_id === d.id && c.status === 'Open').length;
-      const humanVal = (d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0);
+      const validVersion = !d.analysis_version || !d.approved_analysis_version || d.approved_analysis_version === d.analysis_version;
+      const humanVal = validVersion ? ((d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0)) : 0;
       if (d.is_unsupported || total === 0) {
         return calculateDeterministicScore({});
       }

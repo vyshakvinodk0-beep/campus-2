@@ -43,6 +43,9 @@ import { parsePdfDocument, PdfProcessingError } from './server/pdfEngine';
 import {
   executeMultiAgentPipeline,
   computeExactShapley,
+  detectNaacManualProfile,
+  getScopedKnowledgeBase,
+  NAACManualFamily,
   ALL_CRITERIA_KNOWLEDGE_BASE
 } from './server/agenticPipeline';
 
@@ -192,12 +195,57 @@ function getScopedData(user: User, explicitDocId?: number | null) {
   return { authorizedDocs, targetDocs, selectedDoc, forbiddenDoc, evidence, gaps, recommendations, conflicts };
 }
 
-function computeDynamicMetrics(evidence: typeof db.evidence, subCriterion?: string) {
-  let metrics = [...db.metrics];
-  if (subCriterion && subCriterion !== 'All') {
-    metrics = metrics.filter(m => m.sub_criterion === subCriterion);
+function isApprovalValidForVersion(doc: DocumentRecord): boolean {
+  return !doc.analysis_version || !doc.approved_analysis_version || doc.approved_analysis_version === doc.analysis_version;
+}
+
+function resolveActiveManualFamily(evidence: typeof db.evidence, targetDocs?: DocumentRecord[]): NAACManualFamily {
+  const activeDoc = targetDocs && targetDocs.length > 0 ? targetDocs[targetDocs.length - 1] : undefined;
+  if (activeDoc?.manual_family) {
+    return activeDoc.manual_family as NAACManualFamily;
   }
-  return metrics.map(m => {
+  if (activeDoc) {
+    const pages = (db.docPages.get(activeDoc.id) || []).map(p => ({
+      pageNumber: p.pageNumber,
+      text: p.text,
+      isDemoOrSynthetic: false,
+      hasTables: false,
+      rank: 'MEDIUM_RELEVANCE' as const,
+      topic: '',
+      isCriterion1Relevant: true,
+      needsOcr: false,
+      ocrConfidence: 98,
+      isDvvDeviationPage: /metrics level deviations|answer before dvv/i.test(p.text),
+      criterion: /metrics level deviations|6\.annexure/i.test(p.text) ? 'ANNEXURE' : undefined,
+      metricHeaders: Array.from(new Set(p.text.match(/(?<![\d.])(?:1\.[1-4]\.[1-9]|2\.[1-7]\.[1-9])(?![\d.])/g) || []))
+    }));
+    const fullText = pages.map(p => p.text).join('\n');
+    return detectNaacManualProfile(fullText, pages).manualFamily;
+  }
+  if (evidence.some(e => ['1.1.3', '1.2.3', '1.3.3', '2.1.3', '2.2.3', '2.3.3', '2.6.3'].includes(e.metric_id))) {
+    return 'AFFILIATED_PRE2020_RAF';
+  }
+  return 'AFFILIATED_REVISED_RAF';
+}
+
+function computeDynamicMetrics(evidence: typeof db.evidence, subCriterion?: string, targetDocs?: DocumentRecord[]) {
+  const manualFamily = resolveActiveManualFamily(evidence, targetDocs);
+  const scopedKb = getScopedKnowledgeBase(manualFamily, subCriterion && subCriterion !== 'All' ? subCriterion : undefined);
+
+  const metricsSource = (scopedKb.length > 0)
+    ? scopedKb.map((k, idx) => ({
+        id: idx + 1,
+        metric_id: k.metric_id,
+        sub_criterion: k.sub_criterion,
+        name: k.title,
+        description: k.requirement_description,
+        required_evidence: [k.expected_evidence],
+        optional_evidence: [] as string[],
+        expected_doc_types: [k.evidence_type]
+      }))
+    : (subCriterion && subCriterion !== 'All' ? db.metrics.filter(m => m.sub_criterion === subCriterion) : [...db.metrics]);
+
+  return metricsSource.map(m => {
     const related = evidence.filter(e => e.metric_id === m.metric_id);
     const verifiedItems = related.filter(e => e.evidence_status === 'VERIFIED');
     const partialItems = related.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED');
@@ -207,18 +255,25 @@ function computeDynamicMetrics(evidence: typeof db.evidence, subCriterion?: stri
       : 0;
     const status = related.length === 0
       ? 'Missing'
-      : (conflictingItems.length > 0 ? 'Partial' : (compScore >= 100 ? 'Complete' : (compScore > 0 ? 'Partial' : 'Missing')));
-    const confRows = verifiedItems.filter(e => e.confidence !== null);
+      : (related.some(e => e.semantic_mismatch)
+          ? 'Partial'
+          : (conflictingItems.length > 0 ? 'Partial' : (compScore >= 100 ? 'Complete' : (compScore > 0 ? 'Partial' : 'Missing'))));
+    const confRows = related.filter(e =>
+      (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED' || e.evidence_status === 'CONFLICTING' || e.semantic_mismatch) &&
+      e.confidence !== null
+    );
     const conf = confRows.length > 0
       ? Math.round(confRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confRows.length)
-      : 0;
+      : null;
+    const missingItems = related.length === 0 || compScore < 100 ? m.required_evidence : [];
     return {
       ...m,
       completeness_score: compScore,
-      relevance_score: conf,
+      relevance_score: conf ?? 0,
       status,
       ai_confidence: conf,
       evidence_count: related.length,
+      missing_evidence: missingItems,
       human_validation_status: verifiedItems.length > 0 ? 'Verified' : (related.length > 0 ? 'Pending Review' : 'Not Found')
     };
   });
@@ -237,7 +292,11 @@ function computeDynamicAnalyses(
     const verified = scEv.filter(e => e.evidence_status === 'VERIFIED').length;
     const partial = scEv.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
     const completeness = scEv.length > 0 ? Math.min(100, Math.round(((verified + partial * 0.5) / scEv.length) * 100)) : 0;
-    const confRows = scEv.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
+    const confRows = scEv.filter(e =>
+      (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED' || e.evidence_status === 'CONFLICTING') &&
+      !e.semantic_mismatch &&
+      e.confidence !== null
+    );
     const relevance = confRows.length > 0
       ? Math.round(confRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confRows.length)
       : 0;
@@ -245,7 +304,7 @@ function computeDynamicAnalyses(
       ? Math.round(docs.reduce((s, d) => s + Number(d.text_quality_score || 0), 0) / docs.length)
       : 0;
     const humanVal = docs.length > 0
-      ? Math.round(docs.reduce((s, d) => s + (d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0), 0) / docs.length)
+      ? Math.round(docs.reduce((s, d) => s + (isApprovalValidForVersion(d) ? ((d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0)) : 0), 0) / docs.length)
       : 0;
     const bd = scEv.length === 0
       ? calculateDeterministicScore({ completeness: 0, relevance: 0, human_validation_score: 0, text_quality_score: 0, conflicts_count: 0 })
@@ -254,12 +313,16 @@ function computeDynamicAnalyses(
           relevance,
           human_validation_score: humanVal,
           text_quality_score: avgDocQuality,
-          conflicts_count: scConflicts.length
+          conflicts_count: scConflicts.length,
+          evidence_verified_count: verified,
+          evidence_partial_count: partial,
+          evidence_total_count: scEv.length
         });
 
+    const hasCriticalIssue = scConflicts.length > 0 || scEv.some(e => e.semantic_mismatch || e.manual_confirmed === false);
     const level = scEv.length === 0
       ? 'INSUFFICIENT EVIDENCE'
-      : (bd.finalScore >= 80 && verified === scEv.length ? 'READY' : (bd.finalScore >= 60 ? 'PARTIALLY READY' : 'NOT READY'));
+      : (!hasCriticalIssue && bd.finalScore >= 80 && verified === scEv.length ? 'READY' : (bd.finalScore >= 40 && (verified > 0 || partial > 0) ? 'PARTIALLY READY' : 'NOT READY'));
 
     return {
       ...a,
@@ -285,18 +348,25 @@ function resolveDocFactors(targetDocs: DocumentRecord[], evidence: typeof db.evi
   const partial = evidence.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
   const total = evidence.length;
   const completeness = total > 0 ? Math.min(100, Math.round(((verified + partial * 0.5) / total) * 100)) : 0;
-  const confRows = evidence.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
+  const confRows = evidence.filter(e =>
+    (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED' || e.evidence_status === 'CONFLICTING') &&
+    !e.semantic_mismatch &&
+    e.confidence !== null
+  );
   const relevance = confRows.length > 0
     ? Math.round(confRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confRows.length)
     : 0;
   const humanValidation = Math.round(
-    targetDocs.reduce((s, d) => s + (d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0), 0) / targetDocs.length
+    targetDocs.reduce((s, d) => s + (isApprovalValidForVersion(d) ? ((d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0)) : 0), 0) / targetDocs.length
   );
   const docQuality = Math.round(
     targetDocs.reduce((s, d) => s + Math.max(0, Math.min(100, Number(d.text_quality_score || 0))), 0) / targetDocs.length
   );
   const openConflicts = conflicts.filter(c => c.status === 'Open').length;
-  const consistency = openConflicts === 0 ? 100 : Math.max(0, 100 - openConflicts * 15);
+  const hasEvaluable = verified > 0 || partial > 0 || relevance > 0;
+  const consistency = hasEvaluable
+    ? (openConflicts === 0 ? 100 : Math.max(0, 100 - openConflicts * 15))
+    : 0;
   return { completeness, relevance, humanValidation, docQuality, consistency };
 }
 
@@ -984,6 +1054,68 @@ async function startServer() {
     return res.json({ message: 'User updated successfully', user: safeUser(user) });
   });
 
+  const handleRemoveUser = (req: AuthenticatedRequest, res: Response) => {
+    const rawId = req.params?.id ?? req.body?.user_id;
+    const targetId = Number(rawId);
+    if (!Number.isInteger(targetId) || targetId <= 0) {
+      return res.status(400).json({ detail: 'Invalid user ID.' });
+    }
+
+    const targetIndex = db.users.findIndex(u => u.id === targetId);
+    if (targetIndex === -1) {
+      return res.status(404).json({ detail: 'User not found.' });
+    }
+
+    const targetUser = db.users[targetIndex];
+    if (targetUser.id === req.user!.id) {
+      return res.status(400).json({ detail: 'You cannot remove your own active Administrator account.' });
+    }
+
+    if (targetUser.role === 'Administrator') {
+      const remainingActiveAdmins = db.users.filter(
+        u => u.id !== targetUser.id && u.role === 'Administrator' && u.is_active !== false
+      );
+      if (remainingActiveAdmins.length === 0) {
+        return res.status(400).json({ detail: 'Cannot remove the last active Administrator account.' });
+      }
+    }
+
+    // Remove user and clean up user-bound session tokens/OTP entries/shares
+    db.users.splice(targetIndex, 1);
+    const emailLower = targetUser.email.toLowerCase();
+    for (const key of Array.from(db.otpStore.keys())) {
+      if (key.toLowerCase().endsWith(`:${emailLower}`)) {
+        db.otpStore.delete(key);
+      }
+    }
+    db.documents.forEach((doc) => {
+      if (Array.isArray(doc.shared_with_user_ids) && doc.shared_with_user_ids.includes(targetUser.id)) {
+        doc.shared_with_user_ids = doc.shared_with_user_ids.filter(id => id !== targetUser.id);
+      }
+    });
+    db.inbox = db.inbox.filter(m => m.recipient_user_id !== targetUser.id);
+
+    db.auditLogs.unshift({
+      id: db.nextId('audit'),
+      timestamp: new Date().toISOString(),
+      user_id: req.user!.id,
+      user_email: req.user!.email,
+      user_name: req.user!.full_name,
+      user_role: req.user!.role,
+      action: 'USER_REMOVED',
+      action_type: 'Governance',
+      target_type: 'User',
+      target_id: String(targetUser.id),
+      target_resource: targetUser.email,
+      details: `${req.user!.email} removed user ${targetUser.email} (role=${targetUser.role}).`
+    });
+    db.persist();
+    return res.json({ message: `User ${targetUser.email} removed successfully.`, deleted_user_id: targetUser.id });
+  };
+
+  app.delete(['/api/auth/users/:id', '/api/users/:id'], authMiddleware, requireRole('Administrator'), handleRemoveUser);
+  app.post(['/api/auth/users/delete', '/api/users/delete'], authMiddleware, requireRole('Administrator'), handleRemoveUser);
+
   // =========================================================================
   // DOCUMENTS & UPLOADS (Strict Ownership, Magic Bytes, SHA-256, Dup Guard)
   // =========================================================================
@@ -1092,6 +1224,28 @@ async function startServer() {
     if (!filePath || !fs.existsSync(filePath)) return res.status(404).json({ detail: 'Stored PDF file missing.' });
 
     try {
+      if (doc.hod_validated || doc.principal_validated) {
+        doc.hod_validated = false;
+        doc.principal_validated = false;
+        doc.hod_validated_by = null;
+        doc.principal_validated_by = null;
+        doc.approved_analysis_version = undefined;
+        doc.validation_status = 'Pending HOD Validation';
+        db.auditLogs.unshift({
+          id: db.nextId('audit'),
+          timestamp: new Date().toISOString(),
+          user_id: req.user!.id,
+          user_email: req.user!.email,
+          user_name: req.user!.full_name,
+          user_role: req.user!.role,
+          action: 'APPROVAL_INVALIDATED_ON_REANALYSIS',
+          action_type: 'Validation',
+          target_type: 'Document',
+          target_id: String(doc.id),
+          target_resource: doc.original_name || doc.filename,
+          details: `Prior approvals reset because document #${doc.id} was re-analyzed.`
+        });
+      }
       const parsed = await parsePdfDocument(filePath, doc.original_name);
       const result = await executeMultiAgentPipeline(parsed, doc.sub_criterion || 'All', doc);
       doc.status = 'Processed';
@@ -1129,8 +1283,10 @@ async function startServer() {
     doc.hod_validated = true;
     doc.hod_validated_by = `${req.user!.full_name} (${req.user!.role}, ${req.user!.department})`;
     doc.validation_status = doc.principal_validated ? 'Fully Validated' : 'Pending Principal Validation';
+    doc.approved_analysis_version = doc.analysis_version || String(doc.version);
     doc.validated_at = new Date().toISOString();
     doc.rejection_reason = null;
+    db.qualityGates.set(doc.id, syncGovernanceQualityGate(doc, db.qualityGates.get(doc.id) || []));
 
     db.auditLogs.unshift({
       id: db.nextId('audit'),
@@ -1227,8 +1383,10 @@ async function startServer() {
     doc.principal_validated = true;
     doc.principal_validated_by = `${req.user!.full_name} (${req.user!.role})`;
     doc.validation_status = 'Fully Validated';
+    doc.approved_analysis_version = doc.analysis_version || String(doc.version);
     doc.validated_at = new Date().toISOString();
     doc.rejection_reason = null;
+    db.qualityGates.set(doc.id, syncGovernanceQualityGate(doc, db.qualityGates.get(doc.id) || []));
 
     db.auditLogs.unshift({
       id: db.nextId('audit'),
@@ -1495,7 +1653,9 @@ async function startServer() {
       doc.hod_validated = true;
       doc.hod_validated_by = req.user!.full_name;
       doc.validation_status = doc.principal_validated ? 'Fully Validated' : 'Pending Principal Validation';
+      doc.approved_analysis_version = doc.analysis_version || String(doc.version);
       doc.validated_at = new Date().toISOString();
+      db.qualityGates.set(doc.id, syncGovernanceQualityGate(doc, db.qualityGates.get(doc.id) || []));
     } else if (action === 'principal_approve') {
       if (!canPrincipalValidateDocument(req.user)) return res.status(403).json({ detail: 'Access denied.' });
       if (!doc.hod_validated && req.user!.role !== 'Administrator') {
@@ -1504,7 +1664,9 @@ async function startServer() {
       doc.principal_validated = true;
       doc.principal_validated_by = req.user!.full_name;
       doc.validation_status = 'Fully Validated';
+      doc.approved_analysis_version = doc.analysis_version || String(doc.version);
       doc.validated_at = new Date().toISOString();
+      db.qualityGates.set(doc.id, syncGovernanceQualityGate(doc, db.qualityGates.get(doc.id) || []));
     } else if (action === 'reject') {
       if (!canHodValidateDocument(req.user, doc) && !canPrincipalValidateDocument(req.user)) {
         return res.status(403).json({ detail: 'Access denied.' });
@@ -1537,7 +1699,7 @@ async function startServer() {
     if (!analysis) return res.status(404).json({ detail: `Sub-criterion ${code} not found.` });
     return res.json({
       ...analysis,
-      metrics: computeDynamicMetrics(scoped.evidence, code),
+      metrics: computeDynamicMetrics(scoped.evidence, code, scoped.targetDocs),
       evidence: scoped.evidence.filter(e => e.sub_criterion === code),
       gaps: scoped.gaps.filter(g => g.sub_criterion === code),
       recommendations: scoped.recommendations.filter(r => r.sub_criterion === code)
@@ -1598,7 +1760,7 @@ async function startServer() {
   app.get('/api/metrics/matrix', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
     if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
-    return res.json(computeDynamicMetrics(scoped.evidence, req.query.sub_criterion as string | undefined));
+    return res.json(computeDynamicMetrics(scoped.evidence, req.query.sub_criterion as string | undefined, scoped.targetDocs));
   });
 
   app.get('/api/evidence', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
@@ -1657,14 +1819,16 @@ async function startServer() {
   });
 
   app.get('/api/metrics', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
-    const scoped = getScopedData(req.user!);
-    return res.json(computeDynamicMetrics(scoped.evidence));
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    return res.json(computeDynamicMetrics(scoped.evidence, undefined, scoped.targetDocs));
   });
 
   app.get('/api/metrics/:metricId', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
     const { metricId } = req.params;
-    const scoped = getScopedData(req.user!);
-    const metric = computeDynamicMetrics(scoped.evidence).find(m => m.metric_id === metricId);
+    const scoped = getScopedData(req.user!, req.query.document_id ? Number(req.query.document_id) : undefined);
+    if (scoped.forbiddenDoc) return res.status(403).json({ detail: 'Access denied.' });
+    const metric = computeDynamicMetrics(scoped.evidence, undefined, scoped.targetDocs).find(m => m.metric_id === metricId);
     if (!metric) return res.status(404).json({ detail: `Metric ${metricId} not found.` });
 
     const relatedEvidence = scoped.evidence.filter(e => e.metric_id === metricId);

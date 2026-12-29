@@ -156,36 +156,45 @@ const EvidenceMatrixPage = () => {
       {/* Sub-Criteria Summary Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
         {[
-          { code: '1.1', title: '1.1 Curriculum Design', count: '1.1.1', score: 100 },
-          { code: '1.2', title: '1.2 Academic Flexibility', count: '1.2.1, 1.2.2', score: 100 },
-          { code: '1.3', title: '1.3 Curriculum Enrichment', count: '1.3.1, 1.3.2', score: 100 },
-          { code: '1.4', title: '1.4 Feedback System', count: '1.4.1', score: 100 },
-          { code: '2.1', title: '2.1 Student Enrollment', count: '2.1.1, 2.1.2', score: 100 },
-          { code: '2.2', title: '2.2 Student Diversity', count: '2.2.1, 2.2.2', score: 100 },
-          { code: '2.3', title: '2.3 Teaching Process', count: '2.3.1, 2.3.2', score: 100 },
-          { code: '2.4', title: '2.4 Teacher Profile', count: '2.4.1, 2.4.2, 2.4.3', score: 100 },
-          { code: '2.5', title: '2.5 Evaluation Process', count: '2.5.1, 2.5.2', score: 100 },
-          { code: '2.6', title: '2.6 Learning Outcomes', count: '2.6.1, 2.6.2', score: 100 },
-          { code: '2.7', title: '2.7 Satisfaction Survey', count: '2.7.1', score: 100 },
-        ].map((sub) => (
-          <div
-            key={sub.code}
-            onClick={() => setSelectedSub(selectedSub === sub.code ? 'All' : sub.code)}
-            className={`p-3.5 rounded-2xl glass-panel border transition-all cursor-pointer ${selectedSub === sub.code
-              ? 'bg-blue-50/90 border-blue-400 shadow-md ring-2 ring-blue-500/20'
-              : 'bg-white border-slate-200 hover:border-blue-300'
-              }`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-500 uppercase">{sub.code}</span>
-              <span className="text-[10px] font-extrabold text-blue-700 bg-blue-100 px-1.5 py-0.2 rounded-full">
-                {sub.score}%
-              </span>
+          { code: '1.1', title: '1.1 Curriculum Design' },
+          { code: '1.2', title: '1.2 Academic Flexibility' },
+          { code: '1.3', title: '1.3 Curriculum Enrichment' },
+          { code: '1.4', title: '1.4 Feedback System' },
+          { code: '2.1', title: '2.1 Student Enrollment' },
+          { code: '2.2', title: '2.2 Student Diversity' },
+          { code: '2.3', title: '2.3 Teaching Process' },
+          { code: '2.4', title: '2.4 Teacher Profile' },
+          { code: '2.5', title: '2.5 Evaluation Process' },
+          { code: '2.6', title: '2.6 Learning Outcomes' },
+          { code: '2.7', title: '2.7 Satisfaction Survey' },
+        ].map((sub) => {
+          const scRows = metrics.filter((m) => m.sub_criterion === sub.code);
+          const scScore = scRows.length > 0
+            ? Math.round(scRows.reduce((s, m) => s + Number(m.completeness_score || 0), 0) / scRows.length)
+            : 0;
+          const scMetricIds = scRows.length > 0 ? scRows.map((m) => m.metric_id).join(', ') : 'No Data';
+          return (
+            <div
+              key={sub.code}
+              onClick={() => setSelectedSub(selectedSub === sub.code ? 'All' : sub.code)}
+              className={`p-3.5 rounded-2xl glass-panel border transition-all cursor-pointer ${selectedSub === sub.code
+                ? 'bg-blue-50/90 border-blue-400 shadow-md ring-2 ring-blue-500/20'
+                : 'bg-white border-slate-200 hover:border-blue-300'
+                }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-500 uppercase">{sub.code}</span>
+                <span className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded-full ${
+                  scScore >= 85 ? 'text-emerald-700 bg-emerald-100' : scScore > 0 ? 'text-amber-700 bg-amber-100' : 'text-slate-600 bg-slate-100'
+                }`}>
+                  {scScore}%
+                </span>
+              </div>
+              <h4 className="text-xs font-bold text-slate-900 mt-1 truncate">{sub.title}</h4>
+              <p className="text-[10px] text-slate-500 mt-0.5 truncate">Metrics: {scMetricIds}</p>
             </div>
-            <h4 className="text-xs font-bold text-slate-900 mt-1 truncate">{sub.title}</h4>
-            <p className="text-[10px] text-slate-500 mt-0.5 truncate">Metrics: {sub.count}</p>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Filter Tabs */}
@@ -227,7 +236,6 @@ const EvidenceMatrixPage = () => {
         {loading ? (
           <div className="p-12 text-center text-slate-500 text-sm">
             <RefreshCw className="w-6 h-6 animate-spin mx-auto text-blue-600 mb-2" />
-            Loading NAAC Criterion 1 Evidence Matrix...
             Loading NAAC Criteria 1 &amp; 2 Evidence Matrix...
           </div>
         ) : (
@@ -284,7 +292,7 @@ const EvidenceMatrixPage = () => {
                       {getStatusBadge(row.status)}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap font-mono text-xs font-semibold text-slate-600">
-                      {row.ai_confidence}%
+                      {row.ai_confidence !== null && row.ai_confidence !== undefined ? `${row.ai_confidence}%` : 'N/A'}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-right">
                       <button
@@ -346,7 +354,11 @@ const EvidenceMatrixPage = () => {
                     <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                       <AlertTriangle className="w-4 h-4 text-amber-600" /> Missing / Incomplete Items
                     </h4>
-                    {activeMetric?.missing_evidence?.length > 0 ? (
+                    {activeMetric?.status === 'Complete' && (!activeMetric?.missing_evidence || activeMetric.missing_evidence.length === 0) ? (
+                      <p className="text-xs text-emerald-700 font-semibold bg-emerald-50 p-2 rounded border border-emerald-200">
+                        ✓ All required evidence items are verified in uploaded documentation.
+                      </p>
+                    ) : activeMetric?.missing_evidence?.length > 0 ? (
                       <ul className="space-y-1.5 text-xs">
                         {(activeMetric?.missing_evidence || []).map((item, idx) => (
                           <li key={idx} className="flex items-start gap-2 text-rose-700 font-medium">
@@ -356,8 +368,8 @@ const EvidenceMatrixPage = () => {
                         ))}
                       </ul>
                     ) : (
-                      <p className="text-xs text-emerald-700 font-semibold bg-emerald-50 p-2 rounded border border-emerald-200">
-                        ✓ All required evidence items are verified in uploaded documentation.
+                      <p className="text-xs text-amber-700 font-semibold bg-amber-50 p-2 rounded border border-amber-200">
+                        ⚠ Primary documentary evidence verification or external attachment review is still required.
                       </p>
                     )}
                   </div>
@@ -408,8 +420,10 @@ const EvidenceMatrixPage = () => {
                           </blockquote>
 
                           <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                            <span>Confidence: <strong className="text-slate-800">{cite.confidence ? `${cite.confidence}%` : 'Verified Grounding'}</strong></span>
-                            <span className="text-emerald-700 font-semibold">{cite.verification_notes || 'Verified primary documentary citation.'}</span>
+                            <span>Confidence: <strong className="text-slate-800">{cite.confidence !== null && cite.confidence !== undefined ? `${cite.confidence}%` : 'N/A'}</strong></span>
+                            <span className={`font-semibold ${
+                              cite.evidence_status === 'VERIFIED' ? 'text-emerald-700' : cite.evidence_status === 'PARTIALLY_VERIFIED' ? 'text-amber-700' : 'text-rose-700'
+                            }`}>{cite.verification_notes || 'Pending verification.'}</span>
                           </div>
                         </div>
                       ))}

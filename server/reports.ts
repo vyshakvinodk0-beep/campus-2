@@ -1,6 +1,6 @@
 import PDFDocument from 'pdfkit';
 import { db, DocumentRecord, calculateDeterministicScore, syncGovernanceQualityGate } from './db';
-import { ALL_CRITERIA_KNOWLEDGE_BASE, detectNaacManualType, computeExactShapley } from './agenticPipeline';
+import { ALL_CRITERIA_KNOWLEDGE_BASE, detectNaacManualProfile, getScopedKnowledgeBase, computeExactShapley, buildConciseMetricRecommendation } from './agenticPipeline';
 
 function pdfSafe(raw: string): string {
   return String(raw || '')
@@ -14,6 +14,14 @@ function pdfSafe(raw: string): string {
     .replace(/×/g, 'x')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function pdfSafeMultiline(raw: string): string {
+  return String(raw || '')
+    .split(/\r?\n/)
+    .map(line => pdfSafe(line))
+    .filter(Boolean)
+    .join('\n');
 }
 
 function cleanExcerpt(raw: string, maxLen = 105): string {
@@ -53,7 +61,11 @@ export interface GroundTruthMetric {
   campusinsight_analysis: string;
   recommendation: string;
   uploaded_files: string[];
-  grade_point: number;
+  grade_point: number | null;
+  internal_readiness_gp?: number;
+  grade_point_basis?: string;
+  metric_question?: string;
+  institutional_response?: string;
   weighted_score: number;
 }
 
@@ -168,14 +180,13 @@ export interface EvaluatedReportData {
 }
 
 function getGradeLabel(gpa: number): string {
-  if (gpa >= 3.51) return 'Internal Est. A++';
-  if (gpa >= 3.26) return 'Internal Est. A+';
-  if (gpa >= 3.01) return 'Internal Est. A';
-  if (gpa >= 2.76) return 'Internal Est. B++';
-  if (gpa >= 2.51) return 'Internal Est. B+';
-  if (gpa >= 2.01) return 'Internal Est. B';
-  if (gpa >= 1.51) return 'Internal Est. C';
-  return 'Internal Est. D / Insufficient';
+  if (gpa >= 3.40) return 'Internal Tier A++ (>=85)';
+  if (gpa >= 3.00) return 'Internal Tier A (>=75)';
+  if (gpa >= 2.60) return 'Internal Tier B++ (>=65)';
+  if (gpa >= 2.20) return 'Internal Tier B+ (>=55)';
+  if (gpa >= 1.80) return 'Internal Tier B (>=45)';
+  if (gpa >= 1.40) return 'Internal Tier C (>=35)';
+  return 'Internal Tier D / Needs Review';
 }
 
 function csvEscape(value: unknown): string {
@@ -212,7 +223,7 @@ function buildKeyIndicatorsFromMetrics(metricsList: GroundTruthMetric[]) {
   return Object.keys(groups).sort().map(key => {
     const items = groups[key];
     const totalWt = items.reduce((s, m) => s + m.weightage, 0);
-    const weightedSum = items.reduce((s, m) => s + m.weightage * m.grade_point, 0);
+    const weightedSum = items.reduce((s, m) => s + m.weightage * (m.grade_point !== null ? m.grade_point : (m.internal_readiness_gp || 0)), 0);
     const gp = totalWt > 0 ? Math.round((weightedSum / totalWt) * 100) / 100 : 0;
     const meta = kiMeta[key] || { label: `KI ${key}`, fill: '#3b82f6' };
     return {
@@ -233,21 +244,26 @@ function buildCoordinatorRecommendation(
   status: string,
   expectedArtifact: string,
   pageDisplay: string,
-  conflictNote?: string
+  conflictNote?: string,
+  extractedNumbers?: string[],
+  externalArtifactOnly?: boolean,
+  ocrApplied?: boolean,
+  metricType?: string
 ): string {
-  if (status === 'DEMONSTRATION_ONLY') {
-    return `This file is flagged as demonstration or synthetic content, so Metric ${metricId} (${title}) cannot be treated as authentic institutional evidence. Suggested future action: replace this file with the official signed institutional document (${expectedArtifact}). Ensure the replacement carries dates, approval signatures, and page numbers before running a fresh accreditation check.`;
-  }
-  if (status === 'CONFLICTING') {
-    return `A contradiction was detected affecting Metric ${metricId} (${title}) on ${pageDisplay}. ${conflictNote || 'Reported values or governance statements conflict across pages.'} Suggested future action: review the cited source pages and reconcile the discrepancy against signed institutional registers and official notifications. Re-upload the corrected, single-source-of-truth document for re-verification before submission.`;
-  }
-  if (status === 'VERIFIED') {
-    return `Supporting text for Metric ${metricId} (${title}) was located and verified on ${pageDisplay}. Suggested future action: keep the original countersigned record (${expectedArtifact}) ready in the departmental IQAC archive for on-site verification. Confirm that dates, totals, and approval signatures stay aligned with your Extended Profile tables so peer reviewers can validate this item quickly.`;
-  }
-  if (status === 'PARTIALLY_VERIFIED') {
-    return `Only partial evidence for Metric ${metricId} (${title}) was located on ${pageDisplay}. Suggested future action: compile the missing countersigned supporting document (${expectedArtifact}) and attach it alongside this SSR section. Once uploaded, rerun the analysis so CampusInsight AI can verify the complete citation and update the internal readiness score.`;
-  }
-  return `No verifiable evidence for Metric ${metricId} (${title}) was found in the uploaded document. Suggested future action: check institutional archives to confirm whether an official record (${expectedArtifact}) already exists, and upload it as a searchable PDF. If this practice is not yet documented, coordinate with the department HOD and IQAC to establish and sign the required record before preparing final accreditation submissions.`;
+  return buildConciseMetricRecommendation({
+    metricId,
+    metricType,
+    title,
+    expectedEvidence: expectedArtifact,
+    status,
+    pageDisplay,
+    extractedNumbers,
+    conflictDescription: conflictNote,
+    semanticMismatch: status === 'FLAGGED',
+    manualUnconfirmed: status === 'REVIEW_REQUIRED',
+    externalArtifactOnly,
+    ocrApplied
+  });
 }
 
 function extractAffiliationFromPages(doc?: DocumentRecord): string {
@@ -353,7 +369,7 @@ export function evaluateDocumentReport(
       checklist: [],
       limitations: [
         'No document has been uploaded or selected for this report.',
-        'Internal readiness index and CrGPA equivalent are estimates only and are NOT official NAAC accreditation scores or grades.'
+        'Internal Readiness Index (0-100) and Internal Readiness Equivalent (0-4.0) are deterministic estimates only and are NOT official NAAC accreditation scores or grades.'
       ],
       finalRecommendation: {
         status: 'INSUFFICIENT EVIDENCE',
@@ -380,56 +396,74 @@ export function evaluateDocumentReport(
   const isDemo = targetDoc.authenticity_classification === 'DEMONSTRATION_ONLY' || targetDoc.authenticity_classification === 'SYNTHETIC_SAMPLE';
   const isUnsupported = Boolean(targetDoc.is_unsupported);
 
-  const detectedManual = detectNaacManualType(fullText, []);
-  const kbDeduplicated = new Map<string, typeof ALL_CRITERIA_KNOWLEDGE_BASE[number]>();
-  for (const item of ALL_CRITERIA_KNOWLEDGE_BASE) {
-    const manualMatch = detectedManual === 'AFFILIATED_UG_PG_COLLEGE'
-      ? (item.manual_type === 'AFFILIATED' || item.manual_type === 'BOTH' || !item.manual_type)
-      : (item.manual_type === 'AUTONOMOUS' || item.manual_type === 'BOTH' || !item.manual_type);
-    if (manualMatch && !kbDeduplicated.has(item.metric_id)) {
-      kbDeduplicated.set(item.metric_id, item);
-    }
-  }
-  const applicableKb = Array.from(kbDeduplicated.values());
+  // Reconstruct lightweight page structures so detectNaacManualProfile runs accurately on real QIF headings (never empty []!)
+  const mappedPages = docPages.map(p => ({
+    pageNumber: p.pageNumber,
+    text: p.text,
+    isDemoOrSynthetic: isDemo,
+    hasTables: false,
+    rank: 'MEDIUM_RELEVANCE' as const,
+    topic: '',
+    isCriterion1Relevant: true,
+    needsOcr: false,
+    ocrConfidence: 98,
+    isDvvDeviationPage: /metrics level deviations|answer before dvv/i.test(p.text),
+    criterion: /metrics level deviations|6\.annexure/i.test(p.text) ? 'ANNEXURE' : undefined,
+    metricHeaders: Array.from(new Set(p.text.match(/(?<![\d.])(?:1\.[1-4]\.[1-9]|2\.[1-7]\.[1-9])(?![\d.])/g) || []))
+  }));
+
+  const manualProfile = detectNaacManualProfile(fullText, mappedPages);
+  const applicableKb = getScopedKnowledgeBase(manualProfile.manualFamily);
+
+  const validVersionMatch = !targetDoc.analysis_version || !targetDoc.approved_analysis_version || targetDoc.approved_analysis_version === targetDoc.analysis_version;
+  const effHodValidated = Boolean(targetDoc.hod_validated && validVersionMatch);
+  const effPrincipalValidated = Boolean(targetDoc.principal_validated && validVersionMatch);
 
   const buildMetricRow = (kb: typeof ALL_CRITERIA_KNOWLEDGE_BASE[number]): GroundTruthMetric => {
     const evRows = docEvidence.filter(e => e.metric_id === kb.metric_id);
     const verifiedRows = evRows.filter(e => e.evidence_status === 'VERIFIED');
     const partialRows = evRows.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED');
     const conflictRows = evRows.filter(e => e.evidence_status === 'CONFLICTING');
+    const flaggedMismatchRows = evRows.filter(e => e.semantic_mismatch || e.ai_verification_status === 'AI_SEMANTIC_MISMATCH');
+    const manualReviewRows = evRows.filter(e => e.manual_confirmed === false || e.ai_verification_status === 'AI_MANUAL_CONFIRMATION_REQUIRED');
     const relatedConflict = docConflicts.find(c => c.metric_id === kb.metric_id);
 
-    const bestEv = verifiedRows[0] || conflictRows[0] || partialRows[0] || evRows.find(e => e.page_number !== null && e.page_number > 0) || evRows[0];
+    const bestEv = verifiedRows[0] || flaggedMismatchRows[0] || conflictRows[0] || partialRows[0] || evRows.find(e => e.page_number !== null && e.page_number > 0) || evRows[0];
 
     let status = 'MISSING';
-    let gp = 0.0;
+    // Official NAAC Metric Grade Point is N/A when no validated NAAC QnM Key-Indicator benchmark matrix or inspected primary artifact exists (never hardcode 3.5/4.0!).
+    const gp: number | null = null;
     let tier: EvidenceVerificationTier = 'MENTIONED_IN_SSR';
     let tierBadge = 'Insufficient Evidence';
     let reviewerAuth = 'Pending human review';
 
     if (isDemo) {
       status = 'DEMONSTRATION_ONLY';
-      gp = 0.0;
       tierBadge = 'Demonstration Only — Not Valid Evidence';
+    } else if (flaggedMismatchRows.length > 0) {
+      status = 'FLAGGED';
+      tierBadge = 'Review Required — Semantic Metric Mismatch';
+    } else if (manualReviewRows.length > 0) {
+      status = 'REVIEW_REQUIRED';
+      tierBadge = 'Manual Version Confirmation Required';
     } else if (conflictRows.length > 0 || relatedConflict) {
       status = 'CONFLICTING';
-      gp = 0.0;
-      tierBadge = 'Conflict Flagged — Requires Reconciliation';
+      tierBadge = 'Conflict / DVV Deviation Flagged';
     } else if (verifiedRows.length > 0 && verifiedRows.length === evRows.length) {
       status = 'VERIFIED';
-      gp = (targetDoc!.hod_validated && targetDoc!.principal_validated) ? 4.0 : 3.5;
-      tier = (targetDoc!.hod_validated && targetDoc!.principal_validated) ? 'VERIFIED_BY_REVIEWER' : 'SUPPORTING_DOC_INSPECTED';
-      tierBadge = (targetDoc!.hod_validated && targetDoc!.principal_validated)
+      tier = (effHodValidated && effPrincipalValidated) ? 'VERIFIED_BY_REVIEWER' : 'SUPPORTING_DOC_INSPECTED';
+      tierBadge = (effHodValidated && effPrincipalValidated)
         ? 'Verified & Approved (HOD + Principal)'
-        : 'Source Verified — Pending Institutional Approval';
-      reviewerAuth = targetDoc!.principal_validated
+        : 'Primary Artifact Verified — Pending Institutional Approval';
+      reviewerAuth = effPrincipalValidated
         ? `Principal: ${targetDoc!.principal_validated_by || 'Approved'}`
-        : (targetDoc!.hod_validated ? `HOD: ${targetDoc!.hod_validated_by || 'Approved'} (Pending Principal)` : 'Pending HOD & Principal Validation');
+        : (effHodValidated ? `HOD: ${targetDoc!.hod_validated_by || 'Approved'} (Pending Principal)` : 'Pending HOD & Principal Validation');
     } else if (verifiedRows.length > 0 || partialRows.length > 0) {
       status = 'PARTIALLY_VERIFIED';
-      gp = Math.round(((verifiedRows.length + partialRows.length * 0.5) / Math.max(1, evRows.length)) * 4.0 * 10) / 10;
       tier = 'MENTIONED_IN_SSR';
-      tierBadge = 'Partially Verified — Supporting Proof Needed';
+      tierBadge = bestEv?.external_artifact_only
+        ? 'SSR Response Found — External Supporting File Not Uploaded'
+        : 'Partially Verified — Supporting Proof Needed';
     }
 
     const pages = Array.from(new Set(
@@ -444,57 +478,96 @@ export function evaluateDocumentReport(
       ? rawQuote.slice(0, 600)
       : 'Not found in the uploaded document.';
 
+    const instResponse = (bestEv?.institutional_response || '').trim();
+    const metricQuestion = (bestEv?.metric_question || kb.requirement_description || '').trim();
+
     const readingSummary = status === 'MISSING'
       ? 'Not found'
-      : status === 'CONFLICTING'
-        ? `Conflict (${pageDisplay})`
-        : status === 'DEMONSTRATION_ONLY'
-          ? 'Demo data only'
-          : (status === 'VERIFIED' ? `Verified (${pageDisplay})` : `Partial (${pageDisplay})`);
+      : status === 'FLAGGED' || status === 'REVIEW_REQUIRED'
+        ? `Review Required (${pageDisplay})`
+        : status === 'CONFLICTING'
+          ? `Conflict / DVV (${pageDisplay})`
+          : status === 'DEMONSTRATION_ONLY'
+            ? 'Demo data only'
+            : (status === 'VERIFIED' ? `Verified (${pageDisplay})` : `SSR Claim Only (${pageDisplay})`);
 
-    const avgConf = evRows.filter(e => e.confidence !== null && (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED'));
-    const confStr = avgConf.length > 0
-      ? `${Math.round(avgConf.reduce((s, e) => s + Number(e.confidence || 0), 0) / avgConf.length)}%`
-      : 'N/A';
+    const confEligibleRows = evRows.filter(e =>
+      e.confidence !== null &&
+      e.confidence !== undefined &&
+      (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED' || e.evidence_status === 'CONFLICTING' || e.semantic_mismatch)
+    );
+    const meanConf = confEligibleRows.length > 0
+      ? Math.round(confEligibleRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confEligibleRows.length)
+      : null;
+    const confStr = status === 'MISSING' || meanConf === null
+      ? 'Unavailable'
+      : (status === 'FLAGGED' || status === 'REVIEW_REQUIRED' ? `${meanConf}% (Review Req.)` : `${meanConf}%`);
+
+    const internalReadinessGp = status === 'VERIFIED'
+      ? Math.round(((meanConf ?? 85) / 100) * 4.0 * 100) / 100
+      : (status === 'PARTIALLY_VERIFIED'
+          ? Math.round(((meanConf ?? 55) / 200) * 4.0 * 100) / 100
+          : 0.0);
 
     const metricRec = docRecs.find(r => r.metric_id === kb.metric_id);
     const recText = metricRec?.recommended_action
-      ? `[Suggested Future Action] ${metricRec.recommended_action}`
-      : buildCoordinatorRecommendation(kb.metric_id, kb.title, status, kb.expected_evidence, pageDisplay, relatedConflict?.discrepancy_details);
+      ? metricRec.recommended_action.replace(/^Suggested future action:\s*/i, '').trim()
+      : buildCoordinatorRecommendation(
+          kb.metric_id,
+          kb.title,
+          status,
+          kb.what_is_missing_default || kb.expected_evidence,
+          pageDisplay,
+          relatedConflict?.discrepancy_details || bestEv?.verification_notes,
+          bestEv?.extracted_numbers,
+          bestEv?.external_artifact_only,
+          targetDoc!.ocr_pages_count > 0,
+          kb.metric_type
+        );
 
     const analysisSummary = status === 'MISSING'
-      ? `Not found in the uploaded document. Zero verifiable checkpoints matched Metric ${kb.metric_id} (${kb.title}).`
-      : status === 'CONFLICTING'
-        ? `Conflicting records detected for Metric ${kb.metric_id}: ${relatedConflict?.discrepancy_details || bestEv?.verification_notes || 'Unresolved discrepancy.'}`
-        : status === 'DEMONSTRATION_ONLY'
-          ? `Document is classified as synthetic/demonstration data. No real institutional credit awarded for Metric ${kb.metric_id}.`
-          : `Located ${verifiedRows.length} verified and ${partialRows.length} partial checkpoint(s) out of ${evRows.length} evaluated for Metric ${kb.metric_id} strictly inside '${targetDoc!.original_name}' (${pageDisplay}).`;
+      ? `Not found in uploaded document for Metric ${kb.metric_id} (${kb.title}).`
+      : status === 'FLAGGED'
+        ? `Flagged for review on ${pageDisplay}: passage does not semantically match Metric ${kb.metric_id} (${kb.title}).`
+        : status === 'REVIEW_REQUIRED'
+          ? `Manual confirmation required: NAAC edition ambiguous for Metric ${kb.metric_id} on ${pageDisplay}.`
+          : status === 'CONFLICTING'
+            ? `Contradiction / DVV deviation flagged for Metric ${kb.metric_id}: ${relatedConflict?.discrepancy_details || bestEv?.verification_notes || 'Requires reconciliation.'}`
+            : status === 'DEMONSTRATION_ONLY'
+              ? `Demonstration/sample content detected. Zero accreditation evidence credit.`
+              : `Located ${verifiedRows.length} verified and ${partialRows.length} partial checkpoint(s) out of ${evRows.length} in '${targetDoc!.original_name}' (${pageDisplay}).`;
 
     return {
       metric_id: kb.metric_id,
       sub_criterion: kb.sub_criterion,
-      metric_type: (kb.metric_id.endsWith('.1') && !kb.metric_id.startsWith('1.2') && !kb.metric_id.startsWith('2.1') && !kb.metric_id.startsWith('2.4') && !kb.metric_id.startsWith('2.7')) ? 'QlM' : 'QnM',
+      metric_type: kb.metric_type || ((kb.metric_id.endsWith('.1') && !kb.metric_id.startsWith('1.2') && !kb.metric_id.startsWith('2.1') && !kb.metric_id.startsWith('2.4') && !kb.metric_id.startsWith('2.7')) ? 'QlM' : 'QnM'),
       weightage: kb.scoring_weight,
       title: kb.title,
       reading_summary: readingSummary,
       requirement_description: kb.requirement_description,
-      claim_summary: quote === 'Not found in the uploaded document.' ? 'Not found in the uploaded document.' : `Extracted from ${pageDisplay}: ${quote.slice(0, 180)}`,
+      claim_summary: quote === 'Not found in the uploaded document.'
+        ? 'Not found in the uploaded document.'
+        : (instResponse ? `Page ${pages[0] || ''}: Response: ${instResponse.slice(0, 180)}` : `Extracted from ${pageDisplay}: ${quote.slice(0, 180)}`),
       evidence_status: status,
       verification_tier: tier,
       tier_badge: tierBadge,
-      supporting_doc_inspected: status === 'VERIFIED' ? `${targetDoc!.original_name} (${pageDisplay})` : 'Supporting artifact not verified in uploaded PDF',
+      supporting_doc_inspected: status === 'VERIFIED' ? `${targetDoc!.original_name} (${pageDisplay})` : 'External / primary artifact not verified in uploaded PDF',
       reviewer_authorization: reviewerAuth,
-      source_to_claim_provenance: pages.length > 0 ? `Verbatim excerpt extracted from '${targetDoc!.original_name}', ${pageDisplay}.` : 'Not found in the uploaded document.',
+      source_to_claim_provenance: pages.length > 0 ? `Verbatim excerpt verified on '${targetDoc!.original_name}', ${pageDisplay}.` : 'Not found in the uploaded document.',
       ai_confidence: confStr,
       evidence_strength: bestEv?.evidence_strength ?? 0,
       page_number_display: pageDisplay,
       page_number: pages[0] ?? null,
       source_evidence_quote: quote,
+      metric_question: metricQuestion,
+      institutional_response: instResponse,
       campusinsight_analysis: analysisSummary,
       recommendation: recText,
       uploaded_files: pages.length > 0 ? [`${targetDoc!.original_name} (${pageDisplay})`] : [],
       grade_point: gp,
-      weighted_score: Math.round(gp * kb.scoring_weight * 10) / 10
+      internal_readiness_gp: internalReadinessGp,
+      grade_point_basis: 'N/A — Official NAAC metric GP requires key-indicator benchmark norms & verified DVV annexures; see Internal Readiness Index.',
+      weighted_score: Math.round(internalReadinessGp * kb.scoring_weight * 10) / 10
     };
   };
 
@@ -505,16 +578,20 @@ export function evaluateDocumentReport(
     ? criterion1Metrics
     : (effectiveScope === '2' ? criterion2Metrics : allMetrics);
 
-  // Unified 5-Factor Readiness Score (IDENTICAL to db.ts & agenticPipeline.ts!)
+  // Unified 5-Factor Readiness Score (IDENTICAL to db.ts, server.ts & agenticPipeline.ts!)
   const verifiedEvCount = docEvidence.filter(e => e.evidence_status === 'VERIFIED').length;
   const partialEvCount = docEvidence.filter(e => e.evidence_status === 'PARTIALLY_VERIFIED').length;
   const totalEvCount = docEvidence.length;
   const completenessScore = totalEvCount > 0 ? Math.min(100, Math.round(((verifiedEvCount + partialEvCount * 0.5) / totalEvCount) * 100)) : 0;
-  const confRows = docEvidence.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
+  const confRows = docEvidence.filter(e =>
+    (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED' || e.evidence_status === 'CONFLICTING') &&
+    !e.semantic_mismatch &&
+    e.confidence !== null
+  );
   const relevanceScore = confRows.length > 0
     ? Math.round(confRows.reduce((s, e) => s + Number(e.confidence || 0), 0) / confRows.length)
     : 0;
-  const humanValScore = (targetDoc.hod_validated ? 50 : 0) + (targetDoc.principal_validated ? 50 : 0);
+  const humanValScore = (effHodValidated ? 50 : 0) + (effPrincipalValidated ? 50 : 0);
   const docQualityScore = Math.max(0, Math.min(100, Number(targetDoc.text_quality_score || 0)));
 
   const scoreBreakdown = calculateDeterministicScore({
@@ -559,67 +636,65 @@ export function evaluateDocumentReport(
   };
 
   const subActionAdvice: Record<string, string> = {
-    '1.1': 'Keep the academic calendar, lesson plans, and Board of Studies syllabus approval minutes signed for DVV audit.',
-    '1.2': 'Archive certificate/value-added course brochures, CBCS elective lists, and student enrolment rosters.',
-    '1.3': 'Maintain the Ethics/Gender/Environment syllabus index alongside student project and internship completion certificates.',
-    '1.4': 'Retain analyzed feedback sheets from students, faculty, alumni, and employers plus the website link to the approved ATR.',
-    '2.1': 'Maintain university admission approval lists, sanctioned intake orders, and category-wise reservation rosters.',
-    '2.2': 'Keep entry-level diagnostic test records, remedial/bridge class logs, and mentoring allotment sheets.',
-    '2.3': 'Retain experiential learning photos/reports, ICT/LMS usage logs, and mentoring records.',
-    '2.4': 'Archive faculty sanction orders, Ph.D./NET/SET qualification certificates, and continuous service experience letters.',
-    '2.5': 'Keep CIE calendars, evaluation rubrics, and stamped exam grievance redressal registers ready for inspection.',
-    '2.6': 'Maintain printed CO-PO-PSO attainment calculation sheets, exit survey analytics, and university pass gazettes.',
-    '2.7': 'Confirm verified institutional student email/phone master rolls and SSS survey participation summary.'
+    '1.1': 'Compile signed department academic calendars, lesson plans, and Board of Studies syllabus approval minutes for Metric 1.1.1. Verify that Course and Programme Outcomes are printed and accessible to students before peer audit.',
+    '1.2': 'Collect official brochures, approved syllabi, and Board notices for certificate/value-added courses (1.2.1) and CBCS elective programmes (1.2.2). Attach department-wise student enrolment and completion rosters signed by coordinators.',
+    '1.3': 'Prepare a clear syllabus index showing course units covering Ethics, Gender, Environment, and Human Values (1.3.1). Gather approved student internship, project, and fieldwork completion certificates (1.3.2) into one file.',
+    '1.4': 'Organize analyzed feedback summaries collected from students, teachers, employers, alumni, and parents alongside signed Action Taken Reports (1.4.1). Ensure the approved ATR summary is published on a working institutional website link.',
+    '2.1': 'Compile university admission allotment lists alongside government sanctioned-intake approvals (2.1.1) and reserved-category enrolment rosters (2.1.2). Cross-check admitted headcount totals with official university nominal rolls.',
+    '2.2': 'Keep entry-level diagnostic sheets identifying slow and advanced learners with scheduled remedial class attendance logs (2.2.1). Update and verify full-time faculty counts and student-teacher ratio registers (2.2.2).',
+    '2.3': 'Collect department files showing experiential, participative, and problem-solving student activities (2.3.1) with sample work. Maintain ICT classroom timetables and LMS e-content upload logs by faculty (2.3.2).',
+    '2.4': 'Archive sanctioned teaching post approvals (2.4.1), faculty Ph.D./NET/SET degree certificates (2.4.2), and service experience orders (2.4.3). Verify that faculty counts match institutional payroll and statutory records.',
+    '2.5': 'Keep Continuous Internal Evaluation (CIE) schedules, mark distribution rubrics, and sample evaluated scripts (2.5.1). Maintain stamped examination grievance registers recording complaint dates and resolution actions (2.5.2).',
+    '2.6': 'Publish verified Programme and Course Outcomes on the institutional website and department notice boards (2.6.1). Compile semester-wise CO-PO attainment sheets and final-year university pass gazettes (2.6.2) for review.',
+    '2.7': 'Verify the student contact master roll (names, emails, and phone numbers) uploaded for the online Student Satisfaction Survey (2.7.1). Document key IQAC follow-up actions taken on student teaching-learning feedback.'
   };
 
   const findingsCards = Object.keys(subGroups).sort().map(sc => {
     const items = subGroups[sc];
     const wt = items.reduce((s, m) => s + m.weightage, 0);
-    const avgGp = wt > 0 ? items.reduce((s, m) => s + m.weightage * m.grade_point, 0) / wt : 0;
+    const avgReadinessGp = wt > 0
+      ? items.reduce((s, m) => s + m.weightage * (m.internal_readiness_gp || 0), 0) / wt
+      : 0;
     const vCount = items.filter(m => m.evidence_status === 'VERIFIED').length;
     const pCount = items.filter(m => m.evidence_status === 'PARTIALLY_VERIFIED').length;
     const mCount = items.filter(m => m.evidence_status === 'MISSING').length;
     const cCount = items.filter(m => m.evidence_status === 'CONFLICTING').length;
+    const fCount = items.filter(m => m.evidence_status === 'FLAGGED' || m.evidence_status === 'REVIEW_REQUIRED').length;
 
-    const srcSummary = items.map(m =>
-      m.source_evidence_quote === 'Not found in the uploaded document.'
-        ? `${m.metric_id}: Not found in the uploaded document.`
-        : `${m.metric_id} (${m.page_number_display}): "${cleanExcerpt(m.source_evidence_quote, 100)}"`
-    ).join('\n');
+    const srcSummary = items.map(m => {
+      if (m.source_evidence_quote === 'Not found in the uploaded document.') {
+        return `${m.metric_id}: Not found in uploaded document.`;
+      }
+      if (m.institutional_response && m.institutional_response.length >= 2) {
+        return `${m.metric_id} (${m.page_number_display}) Response: "${cleanExcerpt(m.institutional_response, 110)}"`;
+      }
+      return `${m.metric_id} (${m.page_number_display}): "${cleanExcerpt(m.source_evidence_quote, 110)}"`;
+    }).join('\n');
 
-    const analysisSummary = `${vCount}/${items.length} verified | ${pCount} partial | ${cCount} conflicting | ${mCount} missing in '${cleanExcerpt(targetDoc!.original_name, 40)}' (Est. GP ${avgGp.toFixed(2)}/4.00).`;
-
-    const unverifiedItems = items.filter(m => m.evidence_status !== 'VERIFIED');
-    const pendingSignOffNote = (!targetDoc!.hod_validated || !targetDoc!.principal_validated)
-      ? ' Awaiting HOD/Principal sign-off.'
-      : '';
+    const analysisSummary = `${vCount}/${items.length} verified | ${pCount} partial | ${cCount} conflicting | ${fCount} review/flagged | ${mCount} missing in '${cleanExcerpt(targetDoc!.original_name, 38)}' (Internal Equiv. ${avgReadinessGp.toFixed(2)}/4.00; NAAC GP: N/A).`;
 
     let recommendationText = '';
     if (isDemo) {
-      recommendationText = `[Suggested Action] Replace demonstration text with authentic signed records for ${items.map(m => m.metric_id).join(', ')}.`;
-    } else if (unverifiedItems.length > 0) {
-      recommendationText = unverifiedItems.map(m => {
-        const cleanRec = pdfSafe(m.recommendation.replace(/^\[Suggested Future Action\]\s*/i, ''));
-        return `${m.metric_id} (${m.evidence_status}): ${cleanExcerpt(cleanRec, 145)}`;
-      }).join('\n');
+      recommendationText = `Replace demonstration text with authentic signed records for metrics ${items.map(m => m.metric_id).join(', ')}.`;
     } else {
-      const metricIds = items.map(m => m.metric_id).join(', ');
-      const guidance = subActionAdvice[sc] || 'Archive countersigned registers and official resolutions for NAAC DVV verification.';
-      recommendationText = `[Verified Readiness — ${metricIds}] ${guidance}${pendingSignOffNote}`;
+      recommendationText = items.map(m => {
+        const cleanRec = pdfSafe(m.recommendation.replace(/^Suggested future action:\s*/i, ''));
+        return `${m.metric_id}: ${cleanRec}`;
+      }).join('\n');
     }
 
     return {
-      heading: `Sub-criterion ${sc}: ${subTitles[sc] || sc} (${wt} Marks | Est. GP ${avgGp.toFixed(1)})`,
-      statusText: cCount > 0 ? `${cCount} CONFLICT(S)` : (vCount === items.length && items.length > 0 ? 'VERIFIED' : (vCount > 0 ? 'PARTIAL' : 'MISSING')),
-      statusColor: cCount > 0 ? '#dc2626' : (vCount === items.length && items.length > 0 ? '#15803d' : (vCount > 0 ? '#d97706' : '#dc2626')),
+      heading: `Sub-criterion ${sc}: ${subTitles[sc] || sc} (${wt} Marks | Internal Equiv. ${avgReadinessGp.toFixed(1)}/4.0)`,
+      statusText: fCount > 0 ? `${fCount} REVIEW REQ.` : (cCount > 0 ? `${cCount} CONFLICT(S)` : (vCount === items.length && items.length > 0 ? 'VERIFIED' : (pCount > 0 || vCount > 0 ? 'PARTIAL' : 'MISSING'))),
+      statusColor: fCount > 0 || cCount > 0 ? '#dc2626' : (vCount === items.length && items.length > 0 ? '#15803d' : (pCount > 0 || vCount > 0 ? '#d97706' : '#dc2626')),
       source: srcSummary,
       analysis: analysisSummary,
       recommendation: recommendationText
     };
   });
 
-  // Gap Cards & ATRs strictly from real db.gaps / db.recommendations
-  const gapCards = docGaps.slice(0, 16).map(g => {
+  // Gap Cards & ATRs strictly from real db.gaps / db.recommendations (no silent limit omitting metrics)
+  const gapCards = docGaps.map(g => {
     const isHigh = g.severity === 'Critical' || g.severity === 'High';
     return {
       priority: g.severity.toUpperCase(),
@@ -631,12 +706,12 @@ export function evaluateDocumentReport(
       source: g.source_page_numbers || 'Not Identified',
       owner: 'Department Coordinator / HOD',
       files: g.missing_evidence || 'Official signed supporting artifact',
-      rec: `[Suggested Future Action] ${g.recommended_action || g.description}`,
+      rec: g.recommended_action || g.description,
       why: g.why_flagged_reason || g.description
     };
   });
 
-  const atrs = docRecs.slice(0, 12).map(r => ({
+  const atrs = docRecs.map(r => ({
     priority: r.timeframe || r.priority,
     title: r.title,
     role: r.responsible_role || 'HOD / IQAC',
@@ -679,26 +754,34 @@ export function evaluateDocumentReport(
   const criterion1Marks = criterion1Metrics.reduce((s, m) => s + m.weightage, 0);
   const criterion2Marks = criterion2Metrics.reduce((s, m) => s + m.weightage, 0);
 
+  const flaggedMetricsCount = allMetrics.filter(m => m.evidence_status === 'FLAGGED' || m.evidence_status === 'REVIEW_REQUIRED').length;
+  const hasCriticalFailure = isDemo || isUnsupported || docConflicts.length > 0 || flaggedMetricsCount > 0 || manualProfile.requiresManualConfirmation || (verifiedEvCount === 0 && partialEvCount === 0);
+
   let finalStatus = 'INTERNAL ESTIMATE: NOT READY';
   let finalJustification = 'Substantial documentary gaps or unverified claims remain in the uploaded PDF.';
   if (isDemo) {
     finalStatus = 'DEMONSTRATION DATA — NOT FOR ACCREDITATION';
     finalJustification = 'Uploaded document contains demonstration/synthetic indicators. Replace with authentic signed institutional documents.';
+  } else if (flaggedMetricsCount > 0 || manualProfile.requiresManualConfirmation) {
+    finalStatus = 'REVIEW REQUIRED — MAPPING / MANUAL VERSION FLAGGED';
+    finalJustification = manualProfile.requiresManualConfirmation
+      ? `Manual version unresolved (${manualProfile.manualVersionLabel}). Confirm NAAC taxonomy before readiness sign-off.`
+      : `${flaggedMetricsCount} metric(s) flagged for semantic metric-to-evidence mismatch; governance approvals cannot override mapping failures.`;
   } else if (docConflicts.length > 0) {
-    finalStatus = 'ACTION REQUIRED — CONFLICTS DETECTED';
-    finalJustification = `${docConflicts.length} unresolved cross-page contradiction(s) detected. Resolve conflicts before institutional sign-off or submission.`;
-  } else if (isUnsupported || verifiedEvCount === 0) {
+    finalStatus = 'ACTION REQUIRED — CONFLICTS / DVV DEVIATIONS DETECTED';
+    finalJustification = `${docConflicts.length} contradiction(s) / significant DVV pre-vs-post deviation(s) detected. Governance approvals cannot override unresolved evidence conflicts.`;
+  } else if (isUnsupported || (verifiedEvCount === 0 && partialEvCount === 0)) {
     finalStatus = 'INSUFFICIENT EVIDENCE';
     finalJustification = 'Not found in the uploaded document. Zero verifiable NAAC checkpoints could be confirmed in this file.';
-  } else if (scoreBreakdown.finalScore >= 80 && verifiedEvCount === totalEvCount && targetDoc.hod_validated && targetDoc.principal_validated) {
+  } else if (!hasCriticalFailure && scoreBreakdown.finalScore >= 80 && verifiedEvCount === totalEvCount && effHodValidated && effPrincipalValidated) {
     finalStatus = 'INTERNAL ESTIMATE: READY';
     finalJustification = 'All evaluated checkpoints verified against source pages with HOD and Principal approval. (Internal estimate only — NOT an official NAAC accreditation grade.)';
-  } else if (scoreBreakdown.finalScore >= 65 && verifiedEvCount >= Math.round(totalEvCount * 0.5)) {
+  } else if (!hasCriticalFailure && scoreBreakdown.finalScore >= 65 && verifiedEvCount >= Math.round(totalEvCount * 0.5)) {
     finalStatus = 'INTERNAL ESTIMATE: MOSTLY READY (PENDING APPROVALS/DOCS)';
     finalJustification = 'Core evidence found, but missing supporting artifacts or institutional sign-offs keep this from full readiness.';
-  } else if (scoreBreakdown.finalScore >= 40) {
+  } else if (scoreBreakdown.finalScore >= 35 && (verifiedEvCount > 0 || partialEvCount > 0)) {
     finalStatus = 'INTERNAL ESTIMATE: PARTIALLY READY';
-    finalJustification = 'Some verified evidence exists, but major gaps remain. Upload missing supporting documents and rerun verification.';
+    finalJustification = 'SSR institutional responses extracted, but external supporting files ("View Document") or approvals remain pending verification.';
   }
 
   const reconciliationRows = scopedMetrics.map(m => ({
@@ -710,7 +793,7 @@ export function evaluateDocumentReport(
 
   const limitations = [
     'All factual statements in this report are restricted strictly to the selected uploaded PDF document.',
-    'Internal Evidence Readiness Index (0–100) and CrGPA equivalent (0–4.0) are deterministic platform estimates — NOT official NAAC accreditation grades or peer-team outcomes.',
+    'Internal Evidence Readiness Index (0–100) and Internal Readiness Equivalent (0–4.0) use project-defined heuristic weights — NOT official NAAC accreditation grades or CGPA predictions.',
     'Recommendations are clearly labeled as suggested future actions, not existing institutional practices.',
     targetDoc.ocr_pages_count > 0
       ? `OCR was applied to ${targetDoc.ocr_pages_count} scanned/image page(s); verify extracted figures against original scans before official submission.`
@@ -728,15 +811,15 @@ export function evaluateDocumentReport(
     pageCount: targetDoc.page_count,
     textPages: targetDoc.text_pages_count,
     ocrPages: targetDoc.ocr_pages_count,
-    frameworkVersion: `NAAC Criteria ${effectiveScope === 'ALL' ? '1 & 2' : effectiveScope} (${detectedManual.replace(/_/g, ' ')})`,
+    frameworkVersion: `${manualProfile.manualVersionLabel} — Criteria ${effectiveScope === 'ALL' ? '1 & 2' : effectiveScope}`,
     universityAffiliation: extractAffiliationFromPages(targetDoc),
     integrityHash: targetDoc.file_hash || 'Hash unavailable',
     isUnsupported,
     isDemo,
-    hodValidated: Boolean(targetDoc.hod_validated),
-    hodValidatedBy: targetDoc.hod_validated_by || null,
-    principalValidated: Boolean(targetDoc.principal_validated),
-    principalValidatedBy: targetDoc.principal_validated_by || null,
+    hodValidated: effHodValidated,
+    hodValidatedBy: effHodValidated ? (targetDoc.hod_validated_by || null) : null,
+    principalValidated: effPrincipalValidated,
+    principalValidatedBy: effPrincipalValidated ? (targetDoc.principal_validated_by || null) : null,
     metrics: scopedMetrics,
     criterion1Metrics,
     criterion2Metrics,
@@ -826,13 +909,13 @@ export function generateCsvReport(institution: string, documentId?: number, crit
   lines.push(`Framework Scope,${csvEscape(data.frameworkVersion)}`);
   lines.push(`Generated At,${csvEscape(new Date().toISOString())}`);
   lines.push(`SHA-256 Hash,${csvEscape(data.integrityHash)}`);
-  lines.push(`Disclaimer,${csvEscape('Internal Evidence Readiness Index and CrGPA equivalent are deterministic estimates ONLY, NOT official NAAC accreditation scores or grades.')}`);
+  lines.push(`Disclaimer,${csvEscape('Internal Evidence Readiness Index (0-100) and Internal Readiness Equivalent (0-4.0) are project-defined heuristic estimates ONLY, NOT official NAAC accreditation scores or grades.')}`);
   lines.push('');
 
   lines.push('--- 1. EXECUTIVE SUMMARY ---');
   lines.push('Field,Value');
   lines.push(`Internal Readiness Index (0-100),${csvEscape(data.readinessIndex)}`);
-  lines.push(`Estimated CrGPA Equivalent (0-4.0),${csvEscape(`${data.crGpa} (${data.gradeEquivalent})`)}`);
+  lines.push(`Internal Readiness Equivalent (0-4.0 Scale),${csvEscape(`${data.crGpa} (${data.gradeEquivalent})`)}`);
   lines.push(`Readiness Verdict,${csvEscape(data.readinessStatus)}`);
   lines.push(`HOD Validation,${csvEscape(data.hodValidated ? `Approved (${data.hodValidatedBy || 'Verified'})` : 'Pending')}`);
   lines.push(`Principal Validation,${csvEscape(data.principalValidated ? `Approved (${data.principalValidatedBy || 'Verified'})` : 'Pending')}`);
@@ -847,7 +930,7 @@ export function generateCsvReport(institution: string, documentId?: number, crit
   lines.push('');
 
   lines.push('--- 3. METRIC-LEVEL VERIFIED EVIDENCE & SUGGESTED RECOMMENDATIONS ---');
-  lines.push('Metric ID,Sub-Criterion,Type,Weightage,Status,Source Page,Est Grade Point,AI Confidence,Source Evidence (Verbatim Quote),AI Analysis,Suggested Future Action (Not Existing Practice)');
+  lines.push('Metric ID,Sub-Criterion,Type,Weightage,Status,Source Page,Est. NAAC GP,Evidence Confidence,Source Evidence (Verbatim Quote),AI Analysis,Suggested Future Action (Not Existing Practice)');
   for (const m of data.metrics) {
     lines.push([
       m.metric_id,
@@ -856,7 +939,7 @@ export function generateCsvReport(institution: string, documentId?: number, crit
       m.weightage,
       m.evidence_status,
       m.page_number_display,
-      m.grade_point.toFixed(1),
+      m.grade_point !== null && m.grade_point !== undefined ? m.grade_point.toFixed(1) : 'N/A',
       m.ai_confidence,
       m.source_evidence_quote,
       m.campusinsight_analysis,
@@ -925,19 +1008,19 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
       );
 
       // Disclaimer Banner
-      pdf.rect(LEFT, y, WIDTH, 26).fillAndStroke('#fffbeb', '#fde68a');
-      pdf.fillColor('#92400e').font('Helvetica-Bold').fontSize(6.6).text(
-        'DISCLAIMER: Internal Evidence Readiness Index and CrGPA equivalent are deterministic system estimates ONLY — NOT official NAAC accreditation grades or peer-team results. All facts below are strictly sourced from the uploaded document. Recommendations are suggested future actions.',
+      pdf.rect(LEFT, y, WIDTH, 28).fillAndStroke('#fffbeb', '#fde68a');
+      pdf.fillColor('#92400e').font('Helvetica-Bold').fontSize(6.5).text(
+        'DISCLAIMER: Internal Evidence Readiness Index (0-100) and Internal Readiness Equivalent (0-4.0) use project-defined heuristic weights (0.35C+0.25M+0.20G+0.10Q+0.10K) and are NOT official NAAC grades or CGPA predictions. All facts below are strictly sourced from the uploaded document. Recommendations are suggested future actions.',
         LEFT + 8, y + 5, { width: WIDTH - 16, lineGap: 1.2 }
       );
-      y += 34;
+      y += 35;
 
       // Summary KPI Boxes
       const kpiW = (WIDTH - 24) / 4;
       const kpis = [
         { label: 'INTERNAL READINESS', val: `${data.readinessIndex.toFixed(1)} / 100`, sub: data.gradeEquivalent, color: '#1d4ed8' },
-        { label: 'EST. CrGPA EQUIV.', val: `${data.crGpa} / 4.00`, sub: 'Not Official NAAC Grade', color: '#0f766e' },
-        { label: 'VERIFIED METRICS', val: `${data.metrics.filter(m => m.evidence_status === 'VERIFIED').length} / ${data.metrics.length}`, sub: `${data.metrics.filter(m => m.evidence_status === 'MISSING').length} Missing`, color: '#15803d' },
+        { label: 'INTERNAL READINESS EQ.', val: `${data.crGpa} / 4.00`, sub: '0-4 Scale (Not Official NAAC)', color: '#0f766e' },
+        { label: 'VERIFIED METRICS', val: `${data.metrics.filter(m => m.evidence_status === 'VERIFIED').length} / ${data.metrics.length}`, sub: `${data.metrics.filter(m => m.evidence_status === 'PARTIALLY_VERIFIED').length} Partial | ${data.metrics.filter(m => m.evidence_status === 'CONFLICTING').length} Conflict | ${data.metrics.filter(m => m.evidence_status === 'MISSING').length} Missing`, color: '#15803d' },
         { label: 'QUALITY GATES', val: `${data.preFlightValidation.checks_passed} / ${data.preFlightValidation.total_checks}`, sub: data.preFlightValidation.passed ? 'All Passed' : 'Review Required', color: data.preFlightValidation.passed ? '#15803d' : '#b45309' }
       ];
       kpis.forEach((k, idx) => {
@@ -986,11 +1069,12 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
       const posBoost = Number(data.exactShapley?.total_positive_boost ?? 0);
       const negPen = Number(data.exactShapley?.total_negative_penalty ?? 0);
       const predScore = Number(data.exactShapley?.predicted_score ?? data.readinessIndex);
-      pdf.fillColor('#475569').font('Helvetica').fontSize(6.8).text(
-        `Formula: S = 0.35C + 0.25M + 0.20G + 0.10Q + 0.10K  |  SHAP: Base (${baseVal.toFixed(1)}) + Boost (+${posBoost.toFixed(2)}) - Gap (-${negPen.toFixed(2)}) = ${predScore.toFixed(1)} (32 subsets, error: ${data.exactShapley?.efficiency_error ?? 0})`,
-        LEFT, y, { width: WIDTH }
-      );
-      y += 12;
+      const govMissingMax = (!data.hodValidated && !data.principalValidated) ? 20 : (!data.hodValidated || !data.principalValidated ? 10 : 0);
+      const shapSubText = `Heuristic Formula: 0.35C+0.25M+0.20G+0.10Q+0.10K | SHAP: Base(${baseVal.toFixed(1)}) + Boost(+${posBoost.toFixed(2)}) - Gap(-${negPen.toFixed(2)}) = ${predScore.toFixed(1)} (32 subsets, err=${data.exactShapley?.efficiency_error ?? 0}) | Gov: ${govMissingMax} pts to max`;
+      pdf.fillColor('#475569').font('Helvetica').fontSize(6.2);
+      const shapSubH = pdf.heightOfString(shapSubText, { width: WIDTH, lineGap: 1 });
+      pdf.text(shapSubText, LEFT, y, { width: WIDTH, lineGap: 1 });
+      y += Math.max(12, shapSubH + 4);
 
       pdf.rect(LEFT, y, WIDTH, 15).fill('#0f172a');
       pdf.fillColor('#ffffff').font('Helvetica-Bold').fontSize(6.4);
@@ -1061,7 +1145,7 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
           pdf.fillColor('#475569').text(m.page_number_display, LEFT + 252, y + 4, { width: 65, height: 10, ellipsis: true });
           pdf.font('Helvetica-Bold').fillColor(statusColor).text(m.evidence_status, LEFT + 322, y + 4, { width: 95, height: 10, ellipsis: true });
           pdf.font('Helvetica').fillColor('#334155').text(m.ai_confidence, LEFT + 420, y + 4, { width: 40, align: 'center' });
-          pdf.font('Helvetica-Bold').fillColor('#0f172a').text(`${m.grade_point.toFixed(1)}/4.0`, LEFT + 465, y + 4, { width: 52, align: 'right' });
+          pdf.font('Helvetica-Bold').fillColor('#0f172a').text(m.grade_point !== null && m.grade_point !== undefined ? `${m.grade_point.toFixed(1)}/4.0` : 'N/A', LEFT + 465, y + 4, { width: 52, align: 'right' });
           y += 15;
         });
         y += 14;
@@ -1069,22 +1153,22 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
 
       // Section 3: Coordinator-Friendly Stacked Evidence / Analysis / Recommendation Cards
       if (data.findingsCards.length > 0) {
-        ensureSpace(145, 'CampusInsight AI — Sub-Criterion Evidence & Action Plan');
-        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5).text('3. Evidence Readings, Analysis & Coordinator Action Plan (Sub-Criterion View)', LEFT, y);
+        ensureSpace(155, 'CampusInsight AI — Sub-Criterion Evidence & Recommendations');
+        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5).text('3. Evidence Readings, Analysis & Coordinator Recommendations (Sub-Criterion View)', LEFT, y);
         y += 14;
 
         for (const card of data.findingsCards) {
-          const srcText = card.source || 'Not found in the uploaded document.';
+          const srcText = pdfSafeMultiline(card.source || 'Not found in the uploaded document.');
           const anaText = pdfSafe(card.analysis || 'Insufficient Evidence.');
-          const recText = pdfSafe(card.recommendation || 'Not found in the uploaded document.');
+          const recText = pdfSafeMultiline(card.recommendation || 'Not found in the uploaded document.');
 
           pdf.font('Helvetica').fontSize(6.9);
-          const hSrc = pdf.heightOfString(srcText, { width: WIDTH - 114, lineGap: 1.3 });
-          const hAna = pdf.heightOfString(anaText, { width: WIDTH - 114, lineGap: 1.3 });
-          const hRec = pdf.heightOfString(recText, { width: WIDTH - 114, lineGap: 1.3 });
+          const hSrc = pdf.heightOfString(srcText, { width: WIDTH - 116, lineGap: 1.3 });
+          const hAna = pdf.heightOfString(anaText, { width: WIDTH - 116, lineGap: 1.3 });
+          const hRec = pdf.heightOfString(recText, { width: WIDTH - 116, lineGap: 1.35 });
           const cardH = 24 + hSrc + hAna + hRec + 28;
 
-          ensureSpace(Math.min(cardH, 260), '3. Sub-Criterion Evidence & Coordinator Action Plan (cont.)');
+          ensureSpace(Math.min(cardH + 10, BOTTOM - 65), '3. Sub-Criterion Evidence & Recommendations (cont.)');
           const topY = y;
           pdf.rect(LEFT, topY, WIDTH, cardH).fillAndStroke('#ffffff', '#cbd5e1');
           pdf.rect(LEFT, topY, WIDTH, 19).fill('#f1f5f9');
@@ -1092,16 +1176,16 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
           pdf.fillColor(card.statusColor).font('Helvetica-Bold').fontSize(6.8).text(card.statusText, LEFT + WIDTH - 120, topY + 5.5, { width: 112, align: 'right' });
 
           let ry = topY + 24;
-          pdf.fillColor('#1d4ed8').font('Helvetica-Bold').fontSize(6.6).text('SOURCE QUOTES:', LEFT + 8, ry, { width: 98 });
+          pdf.fillColor('#1d4ed8').font('Helvetica-Bold').fontSize(6.5).text('[SOURCE EVIDENCE]:', LEFT + 8, ry, { width: 98 });
           pdf.fillColor('#1e293b').font('Helvetica').fontSize(6.9).text(srcText, LEFT + 108, ry, { width: WIDTH - 116, lineGap: 1.3 });
           ry += hSrc + 6;
 
-          pdf.fillColor('#475569').font('Helvetica-Bold').fontSize(6.6).text('SUMMARY:', LEFT + 8, ry, { width: 98 });
+          pdf.fillColor('#475569').font('Helvetica-Bold').fontSize(6.5).text('[AI ANALYSIS]:', LEFT + 8, ry, { width: 98 });
           pdf.fillColor('#334155').font('Helvetica').fontSize(6.9).text(anaText, LEFT + 108, ry, { width: WIDTH - 116, lineGap: 1.3 });
           ry += hAna + 6;
 
-          pdf.fillColor('#15803d').font('Helvetica-Bold').fontSize(6.6).text('NEXT ACTION:', LEFT + 8, ry, { width: 98 });
-          pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(6.9).text(recText, LEFT + 108, ry, { width: WIDTH - 116, lineGap: 1.3 });
+          pdf.fillColor('#15803d').font('Helvetica-Bold').fontSize(6.5).text('[RECOMMENDATIONS]:', LEFT + 8, ry, { width: 98 });
+          pdf.fillColor('#0f172a').font('Helvetica').fontSize(6.9).text(recText, LEFT + 108, ry, { width: WIDTH - 116, lineGap: 1.35 });
 
           y = topY + cardH + 8;
         }

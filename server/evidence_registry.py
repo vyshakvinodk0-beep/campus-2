@@ -88,9 +88,13 @@ class HardVerifiedGate:
             reasons.append("Extracted source content does not substantiate the institutional claim.")
             return {"final_status": "NOT_VERIFIED", "reasons": reasons, "passes_gate": False}
 
-        # Rule 10: Metric Relevance Link
-        if not item.get("metric_link_exists", False):
-            reasons.append("Documentary artifact is not directly mapped to the NAAC metric requirement.")
+        # Rule 10: Metric Relevance Link, Semantic Alignment & Manual Confirmation
+        if not item.get("metric_link_exists", False) or item.get("semantic_mismatch", False):
+            reasons.append("Metric-to-evidence semantic mismatch: extracted passage does not align semantically with the applicable NAAC metric definition.")
+            return {"final_status": "NOT_VERIFIED", "reasons": reasons, "passes_gate": False}
+
+        if item.get("manual_confirmed") is False:
+            reasons.append("NAAC manual version is unidentified or ambiguous for this metric; human confirmation is required prior to verification.")
             return {"final_status": "NOT_VERIFIED", "reasons": reasons, "passes_gate": False}
 
         # Rule 11: Conflict Gate
@@ -98,11 +102,15 @@ class HardVerifiedGate:
             reasons.append("Active unresolved conflict detected against other submitted institutional records.")
             return {"final_status": "CONFLICTING", "reasons": reasons, "passes_gate": False}
 
-        # Rule 12: Strength Assessment
+        # Rule 12: Strength & Primary Artifact Grounding Assessment
         strength = item.get("evidence_strength", 0) or 0
         if strength <= 1:
             reasons.append(f"Evidence strength is too low ({strength}/5). Insufficient documentary weight.")
             return {"final_status": "NOT_VERIFIED", "reasons": reasons, "passes_gate": False}
+
+        if item.get("provenance_type") == "SECONDARY_REFERENCE":
+            reasons.append("Authentic SSR QIF response found on cited page, but referenced external supporting artifact ('View Document') has not been uploaded or inspected locally.")
+            return {"final_status": "PARTIALLY_VERIFIED", "reasons": reasons, "passes_gate": False}
 
         if strength in (2, 3):
             reasons.append(f"Evidence strength is moderate ({strength}/5). Only partial verification granted.")
@@ -129,6 +137,12 @@ class ConsistencyValidator:
                 errors.append(f"Integrity error: Metric {item.get('metric_id')} is marked VERIFIED but extracted_text is empty.")
             if item.get("authenticity_status") == "DEMONSTRATION":
                 errors.append(f"Integrity error: Metric {item.get('metric_id')} is marked VERIFIED but document is DEMONSTRATION.")
+            if item.get("semantic_mismatch"):
+                errors.append(f"Integrity error: Metric {item.get('metric_id')} is marked VERIFIED despite semantic mismatch.")
+            if item.get("manual_confirmed") is False:
+                errors.append(f"Integrity error: Metric {item.get('metric_id')} is marked VERIFIED with unconfirmed manual version.")
+            if item.get("provenance_type") == "SECONDARY_REFERENCE":
+                errors.append(f"Integrity error: Metric {item.get('metric_id')} is marked VERIFIED on external unuploaded reference only.")
 
         if completeness_score == 0 and gaps_count == 0 and len(registry) > 0:
             errors.append("Integrity warning: Completeness is 0% but zero gaps were recorded.")
@@ -162,19 +176,30 @@ def build_registry_from_pipeline(
 
         has_claim = ev.get("claim_status") == "FOUND"
         is_conflict = bool(ev.get("conflict_detected", False)) or ev.get("evidence_status") == "CONFLICTING"
+        is_semantic_mismatch = bool(ev.get("semantic_mismatch", False)) or ev.get("ai_verification_status") == "AI_SEMANTIC_MISMATCH"
+        manual_confirmed = ev.get("manual_confirmed") is not False
+        external_only = bool(ev.get("external_artifact_only", False))
         is_artifact_verified = (
             ev.get("claim_vs_artifact_status") == "ARTIFACT_VERIFIED"
             or ev.get("supporting_doc_status") == "VERIFIED"
-        )
-        artifact_found = not is_demo and (is_artifact_verified or is_conflict) and has_snippet
+        ) and not external_only
+        is_partial_ssr_claim = ev.get("supporting_doc_status") == "PARTIAL" and not is_semantic_mismatch
+        artifact_found = not is_demo and not is_semantic_mismatch and (is_artifact_verified or is_partial_ssr_claim or is_conflict) and has_snippet
 
         has_concrete_identifier = bool(IDENTIFIER_PATTERN.search(snippet))
         artifact_identifiable = artifact_found and (has_concrete_identifier or len(snippet) >= 40)
 
-        source_supports_claim = has_snippet and len(snippet) > 20 and has_claim
-        metric_link_exists = bool(ev.get("metric_id"))
+        source_supports_claim = has_snippet and len(snippet) > 20 and has_claim and not is_semantic_mismatch
+        metric_link_exists = bool(ev.get("metric_id")) and not is_semantic_mismatch
 
         page_text = pt_map.get(str(int(page_num))) if has_valid_page else ""
+
+        provenance_type = (
+            "UNGROUNDED" if is_demo
+            else ("PRIMARY_ARTIFACT" if (is_artifact_verified and not external_only)
+                  else ("SECONDARY_REFERENCE" if (is_partial_ssr_claim or external_only)
+                        else ("INSTITUTIONAL_CLAIM" if has_claim else "UNGROUNDED")))
+        )
 
         partial_item = {
             "evidence_id": evidence_id,
@@ -199,11 +224,13 @@ def build_registry_from_pipeline(
             "authenticity_status": "DEMONSTRATION" if is_demo else "GENUINE",
             "exact_page_exists": has_valid_page,
             "metric_link_exists": metric_link_exists,
+            "semantic_mismatch": is_semantic_mismatch,
+            "manual_confirmed": manual_confirmed,
             "conflict_detected": is_conflict,
-            "confidence": 0 if is_demo else (ev.get("confidence") or 0),
+            "confidence": 0 if is_demo else ev.get("confidence"),
             "llm_proposed_status": ev.get("evidence_status") or "NOT_VERIFIED",
             "evidence_strength": 0 if is_demo else (ev.get("evidence_strength") or 0),
-            "provenance_type": "UNGROUNDED" if is_demo else ("PRIMARY_ARTIFACT" if artifact_found else ("INSTITUTIONAL_CLAIM" if has_claim else "UNGROUNDED")),
+            "provenance_type": provenance_type,
             "verification_notes": ev.get("verification_notes") or "",
         }
 

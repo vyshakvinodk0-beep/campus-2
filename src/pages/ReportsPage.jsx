@@ -177,7 +177,7 @@ const ReportsPage = () => {
       <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
         <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
         <span>
-          <strong>Important Disclaimer:</strong> Internal Readiness Index (0–100) and estimated CrGPA equivalent (0–4.0) are deterministic platform estimates — <strong>not</strong> official NAAC accreditation scores or grades. Recommendations are clearly marked as suggested future actions, separate from verified document facts.
+          <strong>Important Disclaimer:</strong> Internal Readiness Index (0–100) and Internal Readiness Equivalent (0–4.0) are deterministic platform estimates — <strong>not</strong> official NAAC accreditation scores or official NAAC CGPA predictions. Recommendations are clearly marked as suggested future actions, separate from verified document facts.
         </span>
       </div>
 
@@ -211,9 +211,9 @@ const ReportsPage = () => {
               <p className="text-[11px] font-semibold text-blue-700 mt-1">{reportData.gradeEquivalent}</p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <p className="text-[10px] font-bold uppercase text-slate-400">Est. CrGPA Equivalent</p>
+              <p className="text-[10px] font-bold uppercase text-slate-400">Internal Readiness Equiv.</p>
               <p className="text-2xl font-black text-slate-900 mt-1">{reportData.crGpa} <span className="text-xs font-semibold text-slate-400">/ 4.00</span></p>
-              <p className="text-[11px] text-slate-500 mt-1">Internal estimate only</p>
+              <p className="text-[11px] text-slate-500 mt-1">0–4 Scale (Not Official NAAC)</p>
             </div>
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
               <p className="text-[10px] font-bold uppercase text-slate-400">Verified Metrics</p>
@@ -303,15 +303,15 @@ const ReportsPage = () => {
                 <div className="p-4 space-y-2.5 text-xs">
                   <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-1">
                     <span className="font-bold text-blue-700">[SOURCE EVIDENCE]:</span>
-                    <span className="text-slate-700 leading-relaxed">{card.source}</span>
+                    <span className="text-slate-700 leading-relaxed whitespace-pre-line">{card.source}</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-1">
                     <span className="font-bold text-slate-600">[AI ANALYSIS]:</span>
                     <span className="text-slate-700 leading-relaxed">{card.analysis}</span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-[150px_1fr] gap-1">
-                    <span className="font-bold text-emerald-700">[RECOMMENDATION]:</span>
-                    <span className="text-slate-700 leading-relaxed">{card.recommendation}</span>
+                    <span className="font-bold text-emerald-700">[RECOMMENDATIONS]:</span>
+                    <span className="text-slate-700 leading-relaxed whitespace-pre-line">{card.recommendation}</span>
                   </div>
                 </div>
               </div>
@@ -354,7 +354,9 @@ const ReportsPage = () => {
                       </span>
                     </td>
                     <td className="p-3 text-slate-600">{m.ai_confidence}</td>
-                    <td className="p-3 text-right font-bold text-slate-900">{Number(m.grade_point || 0).toFixed(1)} / 4.0</td>
+                    <td className="p-3 text-right font-bold text-slate-900">
+                      {m.grade_point !== null && m.grade_point !== undefined ? `${Number(m.grade_point).toFixed(1)} / 4.0` : 'N/A'}
+                    </td>
                   </tr>
                 ))}
               </tbody>

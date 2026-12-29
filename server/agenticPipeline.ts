@@ -170,6 +170,13 @@ export interface GroundedEvidence {
   checkpoint_id?: string;
   checkpoint_name?: string;
   ai_verification_status?: string;
+  semantic_mismatch?: boolean;
+  manual_confirmed?: boolean;
+  metric_question?: string;
+  institutional_response?: string;
+  extracted_numbers?: string[];
+  external_artifact_only?: boolean;
+  confidence_breakdown?: string;
 }
 
 export interface CriterionCheckpointDef {
@@ -180,374 +187,9 @@ export interface CriterionCheckpointDef {
 }
 
 export function getMetricCheckpoints(item: CriterionKnowledgeMetric): CriterionCheckpointDef[] {
-  if (item.metric_id === '1.1.1') {
-    return [
-      {
-        checkpoint_id: '1.1.1-CP1',
-        name: 'Academic Calendar & Delivery Schedule Adherence',
-        expected_artifact: 'Academic Calendar Adherence Logs & CIE Examination Schedules',
-        keywords: ['academic calendar', 'continuous internal assessment', 'cie', 'central routine', 'examination schedule']
-      },
-      {
-        checkpoint_id: '1.1.1-CP2',
-        name: 'Departmental Course Delivery & Lesson Plans',
-        expected_artifact: 'Departmental Lesson Plans, Course Files & Timetables',
-        keywords: ['curriculum delivery', 'lesson plan', 'course files', 'departmental routine', 'remedial classes', 'syllabus distribution']
-      },
-      {
-        checkpoint_id: '1.1.1-CP3',
-        name: 'University Governance & BoS Representation',
-        expected_artifact: 'University Board of Studies (BoS) Representation Letters & Approvals',
-        keywords: ['board of studies', 'bos', 'university', 'academic council', 'syllabus']
-      }
-    ];
-  } else if (item.metric_id === '1.1.2') {
-    return [
-      {
-        checkpoint_id: '1.1.2-CP1',
-        name: 'Academic Council Syllabus Revision Approval',
-        expected_artifact: 'Academic Council Notification & Resolution Orders',
-        keywords: ['academic council', 'resolution', 'approval', 'curriculum revision', 'syllabus revision']
-      },
-      {
-        checkpoint_id: '1.1.2-CP2',
-        name: 'Comparative Course Delta Matrix (Old vs New)',
-        expected_artifact: 'Comparative Course Delta Matrices Highlighting Revision %',
-        keywords: ['delta', 'old vs new', 'comparison matrix', 'percentage of programmes', 'syllabus revision', 'revised courses']
-      }
-    ];
-  } else if (item.metric_id === '1.1.3') {
-    return [
-      {
-        checkpoint_id: '1.1.3-CP1',
-        name: 'Course Syllabi Highlighting Employability & Skills',
-        expected_artifact: 'Course Syllabi with Units Focused on Employability/Skills/Entrepreneurship',
-        keywords: ['employability', 'entrepreneurship', 'skill development', 'practical training', 'hands-on']
-      },
-      {
-        checkpoint_id: '1.1.3-CP2',
-        name: 'Department Skill & Employability Mapping Matrix',
-        expected_artifact: 'Department-wise Skill Course Outcome Mapping Matrix',
-        keywords: ['mapping', 'matrix', 'courses having focus', 'course outcome', 'bos approval']
-      }
-    ];
-  } else if (item.metric_id === '1.2.1') {
-    return [
-      {
-        checkpoint_id: '1.2.1-CP1',
-        name: 'Notification & Approved List of Add-on / Value-Added Courses',
-        expected_artifact: 'Course Notification & Official List of Add-on/Value-Added Courses',
-        keywords: ['certificate', 'value added', 'value-added', 'add-on', 'list of certificate courses', 'brochure']
-      },
-      {
-        checkpoint_id: '1.2.1-CP2',
-        name: 'Course Curriculum Structure & Contact Hours (>=30 Hours)',
-        expected_artifact: 'Curriculum Structure with Minimum 30 Contact Hours Specification',
-        keywords: ['30 contact hours', '30 hours', 'curriculum structure', 'course syllabus', 'assessment procedure']
-      }
-    ];
-  } else if (item.metric_id === '1.2.2') {
-    return [
-      {
-        checkpoint_id: '1.2.2-CP1',
-        name: 'Enrolled Student Attendance Registers in Certificate Courses',
-        expected_artifact: 'Attendance Registers & Enrollment Lists with Signatures',
-        keywords: ['students enrolled', 'attendance register', 'enrollment list', 'signed attendance', 'number of students enrolled']
-      },
-      {
-        checkpoint_id: '1.2.2-CP2',
-        name: 'Course Completion Certificates Issued to Students',
-        expected_artifact: 'Sample Completion Certificates Issued to Enrolled Students',
-        keywords: ['completion certificates', 'certificates issued', 'course completion', 'certificate of completion']
-      }
-    ];
-  } else if (item.metric_id === '1.2.3') {
-    return [
-      {
-        checkpoint_id: '1.2.3-CP1',
-        name: 'Elective & CBCS Program Structure Implementation',
-        expected_artifact: 'CBCS / Elective Course Framework Document',
-        keywords: ['cbcs', 'choice based', 'elective course', 'credit system', 'program structure']
-      },
-      {
-        checkpoint_id: '1.2.3-CP2',
-        name: 'Academic Council Regulatory Endorsement for CBCS',
-        expected_artifact: 'Academic Council Approval Notification for CBCS Implementation',
-        keywords: ['academic council', 'resolution', 'notification', 'regulation', 'bos approval']
-      }
-    ];
-  } else if (item.metric_id === '1.3.1') {
-    return [
-      {
-        checkpoint_id: '1.3.1-CP1',
-        name: 'Cross-Cutting Issues Curriculum Integration (Ethics, Gender, Environment)',
-        expected_artifact: 'Institutional Cross-Cutting Curriculum Dossier',
-        keywords: ['gender', 'environment', 'sustainability', 'human values', 'professional ethics', 'cross-cutting']
-      },
-      {
-        checkpoint_id: '1.3.1-CP2',
-        name: 'Course Syllabi Excerpts & Active Core Value Mapping',
-        expected_artifact: 'Course Syllabi Excerpts Mapped to NAAC Core Values',
-        keywords: ['syllabus units', 'mapped', 'course outcome', 'core values', 'cross cutting']
-      }
-    ];
-  } else if (item.metric_id === '1.3.2') {
-    return [
-      {
-        checkpoint_id: '1.3.2-CP1',
-        name: 'Program-wise Project / Field Work Student Lists',
-        expected_artifact: 'Program-wise Student Lists Undertaking Project Work / Field Work / Internships',
-        keywords: ['undertaking project work', 'field work', 'internship', 'student list', 'project work']
-      },
-      {
-        checkpoint_id: '1.3.2-CP2',
-        name: 'Departmental Guide Endorsement & Approvals',
-        expected_artifact: 'Guide Allocation Lists & Institutional Approval Letters',
-        keywords: ['guide endorsement', 'supervisor', 'approval letter', 'hod endorsement', 'department']
-      },
-      {
-        checkpoint_id: '1.3.2-CP3',
-        name: 'Field Work Reports & Completion Certificates',
-        expected_artifact: 'Sample Field Work Reports, Internship Certificates & Completion Records',
-        keywords: ['field study report', 'project report', 'completion certificate', 'internship completion', 'sample projects']
-      }
-    ];
-  } else if (item.metric_id === '1.4.1') {
-    return [
-      {
-        checkpoint_id: '1.4.1-CP1',
-        name: 'Multi-Stakeholder Feedback Collection Instruments',
-        expected_artifact: 'Structured Questionnaires for Students, Teachers, Employers, Alumni',
-        keywords: ['feedback collected', 'questionnaire', 'stakeholder', 'students, teachers', 'employers', 'alumni']
-      },
-      {
-        checkpoint_id: '1.4.1-CP2',
-        name: 'Tabulated Feedback Analysis Reports & Metric Ratings',
-        expected_artifact: 'Tabulated Feedback Analysis Report & Percentage Ratings',
-        keywords: ['feedback analysis', 'analyzed', 'ratings', 'feedback report', 'survey analysis']
-      }
-    ];
-  } else if (item.metric_id === '1.4.2') {
-    return [
-      {
-        checkpoint_id: '1.4.2-CP1',
-        name: 'Action Taken Report (ATR) Public Web Disclosure',
-        expected_artifact: 'Action Taken Report (ATR) with Active Institutional Website URL',
-        keywords: ['action taken report', 'atr', 'website', 'web link', 'action taken on feedback']
-      },
-      {
-        checkpoint_id: '1.4.2-CP2',
-        name: 'Academic Council / Governing Body Minutes on Feedback',
-        expected_artifact: 'Governing Body / Academic Council Minutes Approving ATR',
-        keywords: ['governing body', 'academic council', 'minutes', 'resolution', 'feedback action']
-      }
-    ];
-  } else if (item.metric_id === '2.1.1') {
-    return [
-      {
-        checkpoint_id: '2.1.1-CP1',
-        name: 'Approved Sanctioned Intake from Statutory & University Authorities',
-        expected_artifact: 'Sanction Letters for Program-Wise Approved Intake from AICTE/University',
-        keywords: ['sanctioned seats', 'sanctioned intake', 'intake approval', 'approved seats', 'enrolment percentage']
-      },
-      {
-        checkpoint_id: '2.1.1-CP2',
-        name: 'Approved First-Year Admission Lists & Demand Registers',
-        expected_artifact: 'State Admission Authority Endorsed Student Admission Ledgers',
-        keywords: ['admitted students', 'number of students admitted', 'admission register', 'allotment list']
-      }
-    ];
-  } else if (item.metric_id === '2.1.2') {
-    return [
-      {
-        checkpoint_id: '2.1.2-CP1',
-        name: 'State Statutory Reservation Policy & Category Allocation Orders',
-        expected_artifact: 'Government Gazette / Order Specifying Reservation Percentages (SC/ST/OBC)',
-        keywords: ['reserved categories', 'reservation policy', 'seats reserved', 'sc, st, obc', 'divyangjan']
-      },
-      {
-        checkpoint_id: '2.1.2-CP2',
-        name: 'Admitted Students Category Verification Roster',
-        expected_artifact: 'Signed Category-Wise Admission Roster with Caste Certificates',
-        keywords: ['admitted under reserved category', 'category list', 'sc admitted', 'st admitted', 'obc admitted']
-      }
-    ];
-  } else if (item.metric_id === '2.2.1') {
-    return [
-      {
-        checkpoint_id: '2.2.1-CP1',
-        name: 'Diagnostic Entry Evaluation & Learner Categorization Rubric',
-        expected_artifact: 'Diagnostic Test Scores, Assessment Rubrics & Classification Minutes',
-        keywords: ['slow learners', 'advanced learners', 'learning levels', 'diagnostic test', 'entry level test']
-      },
-      {
-        checkpoint_id: '2.2.1-CP2',
-        name: 'Remedial Class Attendance & Advanced Mentoring Logs',
-        expected_artifact: 'Remedial Timetables, Attendance Sheets, Hackathons & Honors Dossiers',
-        keywords: ['remedial classes', 'special programmes', 'peer tutoring', 'gate coaching', 'remedial timetable']
-      }
-    ];
-  } else if (item.metric_id === '2.2.2') {
-    return [
-      {
-        checkpoint_id: '2.2.2-CP1',
-        name: 'Institutional Student-to-Full-Time Teacher Ratio Calculations',
-        expected_artifact: 'Headcount Reconciled Student-Teacher Ratio Computation Tables',
-        keywords: ['student - full time teacher ratio', 'student teacher ratio', 'mentor mentee', 'str']
-      },
-      {
-        checkpoint_id: '2.2.2-CP2',
-        name: 'Certified Full-Time Faculty Rolls & Student Rolls',
-        expected_artifact: 'Principal Endorsed Faculty Muster Rolls & University Enrollment Gazette',
-        keywords: ['full time teachers', 'enrolled students', 'faculty roster', 'student strength']
-      }
-    ];
-  } else if (item.metric_id === '2.3.1') {
-    return [
-      {
-        checkpoint_id: '2.3.1-CP1',
-        name: 'Student-Centric Pedagogical Methods Dossier',
-        expected_artifact: 'Experiential, Participative & Problem-Solving Learning Portfolios',
-        keywords: ['student centric methods', 'experiential learning', 'participative learning', 'problem solving']
-      },
-      {
-        checkpoint_id: '2.3.1-CP2',
-        name: 'Lab Experiments, Case Studies & Field Visit Logs',
-        expected_artifact: 'Departmental Field Visit Reports, Simulation Labs & Case Analysis Files',
-        keywords: ['case study', 'simulation', 'field visit', 'project-based learning', 'hands-on']
-      }
-    ];
-  } else if (item.metric_id === '2.3.2') {
-    return [
-      {
-        checkpoint_id: '2.3.2-CP1',
-        name: 'ICT-Enabled Classrooms & Smart Facility Verification',
-        expected_artifact: 'Geo-Tagged Photographs & Master Inventories of ICT/LMS Infrastructure',
-        keywords: ['ict enabled', 'smart classroom', 'lms', 'google classroom', 'moodle', 'wi-fi']
-      },
-      {
-        checkpoint_id: '2.3.2-CP2',
-        name: 'E-Learning Courseware & Faculty Digital Content Assets',
-        expected_artifact: 'Faculty NPTEL/Swayam Modules, Video Lectures & LMS Course Pages',
-        keywords: ['e-resources', 'video lectures', 'online resources', 'e-content', 'digital repository']
-      }
-    ];
-  } else if (item.metric_id === '2.4.1') {
-    return [
-      {
-        checkpoint_id: '2.4.1-CP1',
-        name: 'Sanctioned Faculty Posts Authority Letters',
-        expected_artifact: 'Regulatory / Governing Body Sanction Orders for Full-Time Faculty Positions',
-        keywords: ['full-time teachers', 'sanctioned posts', 'faculty sanction', 'appointment orders']
-      },
-      {
-        checkpoint_id: '2.4.1-CP2',
-        name: 'Faculty Joining Letters & Current Appointment Mustering',
-        expected_artifact: 'Signed Faculty Joining Reports & Academic Year Service Rosters',
-        keywords: ['appointment letters', 'joining reports', 'full time faculty list']
-      }
-    ];
-  } else if (item.metric_id === '2.4.2') {
-    return [
-      {
-        checkpoint_id: '2.4.2-CP1',
-        name: 'Doctoral (Ph.D.) / NET / SLET Highest Degree Authentications',
-        expected_artifact: 'Verified Ph.D. Degree Notifications & UGC NET/SET Scorecards',
-        keywords: ['ph.d', 'net', 'slet', 'highest degree', 'doctorate', 'd.sc', 'd.litt']
-      },
-      {
-        checkpoint_id: '2.4.2-CP2',
-        name: 'Research Guide Recognitions & Publication Catalogs',
-        expected_artifact: 'University Research Supervisor Recognition Orders',
-        keywords: ['research guide', 'supervisor approval', 'university guide letter']
-      }
-    ];
-  } else if (item.metric_id === '2.4.3') {
-    return [
-      {
-        checkpoint_id: '2.4.3-CP1',
-        name: 'Institutional Teaching Experience Service Books & Letters',
-        expected_artifact: 'Service Registers Highlighting In-Institution Experience Years',
-        keywords: ['teaching experience', 'years of experience', 'same institution', 'service book']
-      }
-    ];
-  } else if (item.metric_id === '2.5.1') {
-    return [
-      {
-        checkpoint_id: '2.5.1-CP1',
-        name: 'Continuous Internal Evaluation (CIE) Transparency System',
-        expected_artifact: 'Published CIE Timetables, Evaluated Answer Sheets with Student Signatures',
-        keywords: ['internal assessment', 'cie', 'evaluation process', 'transparency', 'grievance redressal']
-      },
-      {
-        checkpoint_id: '2.5.1-CP2',
-        name: 'Examination Grievance Committee Minutes & Resolves',
-        expected_artifact: 'Exam Discrepancy Committee Proceedings & Time-Bound Redressal Log',
-        keywords: ['grievance committee', 'examination grievance', 'time-bound', 're-evaluation']
-      }
-    ];
-  } else if (item.metric_id === '2.5.2') {
-    return [
-      {
-        checkpoint_id: '2.5.2-CP1',
-        name: 'Two-Tier Exam Grievance Standard Operating Procedure (SOP)',
-        expected_artifact: 'Institutional Examination Grievance Redressal SOP & Flowchart',
-        keywords: ['internal examination related grievances', 'exam grievances', 'time-bound and efficient']
-      },
-      {
-        checkpoint_id: '2.5.2-CP2',
-        name: 'Resolved Internal Examination Discrepancy Case Dossier',
-        expected_artifact: 'Chronological Grievance Redressal Register with Student Acknowledgments',
-        keywords: ['grievance register', 'complaint resolution', 're-totaling log', 'marks revision']
-      }
-    ];
-  } else if (item.metric_id === '2.6.1') {
-    return [
-      {
-        checkpoint_id: '2.6.1-CP1',
-        name: 'Programme Outcomes (POs) & Course Outcomes (COs) Dissemination',
-        expected_artifact: 'Syllabi, Course Files & Website Links Showing Publicly Displayed POs/COs',
-        keywords: ['programme outcomes', 'course outcomes', 'pos and cos', 'stated and displayed']
-      },
-      {
-        checkpoint_id: '2.6.1-CP2',
-        name: 'Direct & Indirect OBE Attainment Calculation Worksheets',
-        expected_artifact: 'Documented Attainment Matrices (80% Direct CIE/SEE, 20% Indirect Surveys)',
-        keywords: ['attainment of pos', 'attainment of cos', 'obe', 'attainment evaluated']
-      }
-    ];
-  } else if (item.metric_id === '2.6.2') {
-    return [
-      {
-        checkpoint_id: '2.6.2-CP1',
-        name: 'Affiliating University Final Year Examination Result Gazettes',
-        expected_artifact: 'University Certified Examination Result Ledgers & Pass Lists',
-        keywords: ['pass percentage', 'final year students', 'passed in final year', 'university examination']
-      },
-      {
-        checkpoint_id: '2.6.2-CP2',
-        name: 'Institutional Controller of Examinations Pass Authentications',
-        expected_artifact: 'CoE Certified Programme-Wise Pass Statistics & Result Analysis Sheets',
-        keywords: ['coe certificate', 'programme wise pass percentage', 'result analysis']
-      }
-    ];
-  } else if (item.metric_id === '2.7.1') {
-    return [
-      {
-        checkpoint_id: '2.7.1-CP1',
-        name: 'NAAC Online Student Satisfaction Survey (SSS) Master Database',
-        expected_artifact: 'Verified Excel Student Master Directory with Active Email & Mobile Records',
-        keywords: ['student satisfaction survey', 'sss', 'online student satisfaction survey', 'teaching learning process']
-      },
-      {
-        checkpoint_id: '2.7.1-CP2',
-        name: 'Internal Student Satisfaction Survey Analytics & Action Taken Reports',
-        expected_artifact: 'IQAC Survey Analytics Dossier, Bar Charts & Institutional ATR',
-        keywords: ['survey analysis', 'student feedback on teaching', 'sss action taken', 'survey report']
-      }
-    ];
+  if (Array.isArray(item.checkpoints) && item.checkpoints.length > 0) {
+    return item.checkpoints;
   }
-
   return [
     {
       checkpoint_id: `${item.metric_id}-CP1`,
@@ -558,11 +200,37 @@ export function getMetricCheckpoints(item: CriterionKnowledgeMetric): CriterionC
   ];
 }
 
+export type NAACManualFamily =
+  | 'AFFILIATED_PRE2020_RAF'
+  | 'AFFILIATED_REVISED_RAF'
+  | 'AUTONOMOUS_COLLEGE_UNIVERSITY'
+  | 'UNIDENTIFIED_MANUAL';
+
+export type NAACManualType = NAACManualFamily;
+
+export interface NAACManualProfile {
+  manualFamily: NAACManualFamily;
+  institutionCategory:
+    | 'Affiliated UG/PG College'
+    | 'Autonomous College / University'
+    | 'Unidentified / Ambiguous Institution Category';
+  manualVersionLabel: string;
+  confidence: number;
+  requiresManualConfirmation: boolean;
+  signals: string[];
+  confirmationReason?: string;
+}
+
 export interface CriterionKnowledgeMetric {
   metric_id: string;
   sub_criterion: '1.1' | '1.2' | '1.3' | '1.4' | '2.1' | '2.2' | '2.3' | '2.4' | '2.5' | '2.6' | '2.7' | string;
   criterion?: string;
   manual_type?: 'AFFILIATED' | 'AUTONOMOUS' | 'BOTH';
+  manual_families?: NAACManualFamily[];
+  metric_type?: 'QlM' | 'QnM';
+  semantic_concepts?: string[];
+  mismatch_concepts?: string[];
+  checkpoints?: CriterionCheckpointDef[];
   title: string;
   requirement_description: string;
   expected_evidence: string;
@@ -580,37 +248,206 @@ export interface CriterionKnowledgeMetric {
   how_to_verify_default: string;
 }
 
-export type NAACManualType = 'AFFILIATED_UG_PG_COLLEGE' | 'AUTONOMOUS_COLLEGE_UNIVERSITY';
+function getMetricHeaderSnippet(metricId: string, fullText: string, pages: ExtractedPage[]): string {
+  const nonAnnexPages = pages.filter(p => p.criterion !== 'ANNEXURE' && !p.isDvvDeviationPage);
+  const esc = metricId.replace(/\./g, '\\.');
+  const rx = new RegExp(`(?<![\\d.])${esc}(?![\\d.])`, 'i');
+  for (const p of nonAnnexPages) {
+    const idx = p.text.search(rx);
+    if (idx !== -1) {
+      return p.text.slice(idx, Math.min(p.text.length, idx + 380)).toLowerCase();
+    }
+  }
+  const idx = fullText.search(rx);
+  if (idx !== -1) {
+    return fullText.slice(idx, Math.min(fullText.length, idx + 380)).toLowerCase();
+  }
+  return '';
+}
+
+export function detectNaacManualProfile(fullText: string = '', pages: ExtractedPage[] = []): NAACManualProfile {
+  const cleanedFullLower = (fullText || '')
+    .toLowerCase()
+    .replace(/universities\s*\/\s*autonomous\s+colleges\s*(?:\/\s*other\s+colleges)?/g, '')
+    .replace(/autonomous\s*\/\s*affiliated/g, '');
+
+  const isAffiliated =
+    /\baffiliated\s+(?:to|with)\s+[a-z]/i.test(cleanedFullLower) ||
+    /\baffiliating\s+university\b/i.test(cleanedFullLower) ||
+    /\bapj\s+abdul\s+kalam\s+technological\s+university\b/i.test(cleanedFullLower) ||
+    /\btype\s+of\s+(?:institution|college)\s*[:\-]\s*affiliated/i.test(cleanedFullLower);
+
+  const hasExplicitAutonomous =
+    /\b(?:is\s+an\s+autonomous\s+(?:college|institution)|conferred\s+autonomous\s+status|granted\s+autonomous\s+status|autonomous\s+college\s+since|type\s+of\s+(?:institution|college)\s*[:\-]\s*(?:autonomous|deemed|university))\b/i.test(cleanedFullLower) ||
+    /self\s*study\s*report\s+of\s+[^\n]{0,60}\bautonomous\b/i.test(cleanedFullLower);
+
+  const pre2020Signals: string[] = [];
+  const revisedAffSignals: string[] = [];
+  const autonomousSignals: string[] = [];
+
+  const h112 = getMetricHeaderSnippet('1.1.2', fullText, pages);
+  const h113 = getMetricHeaderSnippet('1.1.3', fullText, pages);
+  const h121 = getMetricHeaderSnippet('1.2.1', fullText, pages);
+  const h122 = getMetricHeaderSnippet('1.2.2', fullText, pages);
+  const h123 = getMetricHeaderSnippet('1.2.3', fullText, pages);
+  const h132 = getMetricHeaderSnippet('1.3.2', fullText, pages);
+  const h133 = getMetricHeaderSnippet('1.3.3', fullText, pages);
+  const h142 = getMetricHeaderSnippet('1.4.2', fullText, pages);
+  const h211 = getMetricHeaderSnippet('2.1.1', fullText, pages);
+  const h212 = getMetricHeaderSnippet('2.1.2', fullText, pages);
+  const h213 = getMetricHeaderSnippet('2.1.3', fullText, pages);
+  const h223 = getMetricHeaderSnippet('2.2.3', fullText, pages);
+  const h233 = getMetricHeaderSnippet('2.3.3', fullText, pages);
+  const h262 = getMetricHeaderSnippet('2.6.2', fullText, pages);
+  const h263 = getMetricHeaderSnippet('2.6.3', fullText, pages);
+
+  // Pre-2020 Affiliated 34-Metric RAF signatures
+  if (/certificate\s*\/?\s*diploma\s+program/i.test(h112)) pre2020Signals.push('1.1.2: Certificate/Diploma programs introduced');
+  if (/participation\s+of\s+full[\s-]+time\s+teachers\s+in\s+various\s+bodies/i.test(h113)) pre2020Signals.push('1.1.3: Teacher participation in BoS/Academic Council');
+  if (/new\s+courses?\s+introduced/i.test(h121) && !hasExplicitAutonomous) pre2020Signals.push('1.2.1: Percentage of new courses introduced');
+  if (/subject\s+related\s+certificate|certificate\s*\/?\s*diploma\s+programs\s*\/\s*add/i.test(h123)) pre2020Signals.push('1.2.3: Students enrolled in subject-related certificate/add-on programs');
+  if (/value[\s-]+added\s+courses\s+imparting\s+transferable/i.test(h132)) pre2020Signals.push('1.3.2: Number of value-added courses (life skills)');
+  if (/undertaking\s+field\s+projects?\s*\/?\s*internships|students\s+undertaking\s+field\s+projects/i.test(h133)) pre2020Signals.push('1.3.3: Percentage of students undertaking field projects/internships');
+  if (/feedback\s+processes?\s+of\s+the\s+institution/i.test(h142)) pre2020Signals.push('1.4.2: Feedback processes of the institution');
+  if (/other\s+states\s+and\s+countries/i.test(h211)) pre2020Signals.push('2.1.1: Students from other States and Countries');
+  if (/average\s+enrol?l?ment\s+percentage/i.test(h212)) pre2020Signals.push('2.1.2: Average Enrolment percentage');
+  if (/seats\s+filled\s+against\s+seats\s+reserved/i.test(h213)) pre2020Signals.push('2.1.3: Seats filled against reserved categories');
+  if (/differently\s+abled\s+students|divyangjan/i.test(h223)) pre2020Signals.push('2.2.3: Differently abled students (Divyangjan)');
+  if (/ratio\s+of\s+students\s+to\s+mentor/i.test(h233)) pre2020Signals.push('2.3.3: Ratio of students to mentor');
+  if (/attainment\s+of\s+program\s+outcomes/i.test(h262)) pre2020Signals.push('2.6.2: Attainment of POs/PSOs/COs evaluated');
+  if (/average\s+pass\s+percentage/i.test(h263)) pre2020Signals.push('2.6.3: Average pass percentage of students');
+
+  // Revised 2020+ Affiliated 20-Metric RAF signatures
+  if (/number\s+of\s+(?:certificate|add[\s-]*on)\s*\/?\s*value[\s-]+added/i.test(h121)) revisedAffSignals.push('1.2.1: Certificate/Value-added courses offered');
+  if (/percentage\s+of\s+students\s+enrolled\s+in\s+certificate/i.test(h122)) revisedAffSignals.push('1.2.2: Percentage of students enrolled in certificate courses');
+  if (/percentage\s+of\s+students\s+undertaking\s+project\s+work/i.test(h132)) revisedAffSignals.push('1.3.2: Percentage of students undertaking project/field work/internships');
+  if (/enrol?l?ment\s+percentage/i.test(h211) && !/other\s+states/i.test(h211)) revisedAffSignals.push('2.1.1: Enrolment percentage (admitted vs sanctioned seats)');
+  if (/seats\s+filled\s+against\s+seats\s+reserved/i.test(h212)) revisedAffSignals.push('2.1.2: Seats filled against reserved categories');
+  if (/pass\s+percentage\s+of\s+(?:final\s+year\s+)?students/i.test(h262) && !h263) revisedAffSignals.push('2.6.2: Pass percentage of final-year students');
+
+  // Autonomous College / University signatures
+  if (hasExplicitAutonomous) autonomousSignals.push('Explicit Autonomous / University status declaration');
+  if (/syllabus\s+revision|revision\s+was\s+carried\s+out/i.test(h112)) autonomousSignals.push('1.1.2: Programmes where syllabus revision carried out');
+  if (/employability.*entrepreneurship|focus\s+on\s+employability/i.test(h113)) autonomousSignals.push('1.1.3: Courses focusing on employability/entrepreneurship');
+  if (/credit\s+transfer/i.test(h123) && !/subject\s+related\s+certificate/i.test(h123)) autonomousSignals.push('1.2.3: MOOCs credit transfer policy');
+
+  // 1.2.2 CBCS can appear in Pre-2020 Affiliated OR Autonomous; attribute carefully
+  if (/choice\s+based\s+credit\s+system|elective\s+course\s+system/i.test(h122)) {
+    if (hasExplicitAutonomous && pre2020Signals.length === 0) {
+      autonomousSignals.push('1.2.2: Choice Based Credit System (CBCS)');
+    } else if (pre2020Signals.length >= 1 || isAffiliated) {
+      pre2020Signals.push('1.2.2: Choice Based Credit System (CBCS) in Affiliated Pre-2020 RAF');
+    } else {
+      autonomousSignals.push('1.2.2: Choice Based Credit System (CBCS)');
+    }
+  }
+
+  const preScore = pre2020Signals.length;
+  const revScore = revisedAffSignals.length;
+  const autoScore = autonomousSignals.length;
+
+  // Ambiguous / conflicting or zero identifiable version signals -> Flag for Human Confirmation
+  const mixedPreVsRev = preScore >= 2 && revScore >= 2 && Math.abs(preScore - revScore) <= 1;
+  const mixedAutoVsPre = preScore >= 2 && autoScore >= 2 && Math.abs(preScore - autoScore) <= 1;
+  const zeroSignals = preScore === 0 && revScore === 0 && autoScore === 0;
+
+  if (zeroSignals || mixedPreVsRev || mixedAutoVsPre) {
+    const signals = [...pre2020Signals, ...revisedAffSignals, ...autonomousSignals];
+    if (isAffiliated) signals.push('Affiliated University reference detected');
+    return {
+      manualFamily: 'UNIDENTIFIED_MANUAL',
+      institutionCategory: isAffiliated && !hasExplicitAutonomous
+        ? 'Affiliated UG/PG College'
+        : (hasExplicitAutonomous && !isAffiliated ? 'Autonomous College / University' : 'Unidentified / Ambiguous Institution Category'),
+      manualVersionLabel: 'Unidentified / Ambiguous NAAC Manual Version (Confirmation Required)',
+      confidence: signals.length > 0 ? 42 : 20,
+      requiresManualConfirmation: true,
+      signals,
+      confirmationReason: zeroSignals
+        ? 'Insufficient version-specific QIF metric definitions found to determine NAAC manual version reliably. Confirm manual edition manually.'
+        : 'Conflicting metric indicators from multiple NAAC manual editions detected. Confirm applicable NAAC manual version manually.'
+    };
+  }
+
+  if (preScore >= revScore && preScore >= autoScore && (preScore >= 2 || (preScore === 1 && isAffiliated && !hasExplicitAutonomous))) {
+    return {
+      manualFamily: 'AFFILIATED_PRE2020_RAF',
+      institutionCategory: 'Affiliated UG/PG College',
+      manualVersionLabel: 'NAAC Affiliated UG/PG College Manual (Pre-2020 34-Metric RAF)',
+      confidence: Math.min(98, 64 + preScore * 3 + (isAffiliated ? 4 : 0)),
+      requiresManualConfirmation: false,
+      signals: isAffiliated ? ['Affiliated institution status verified', ...pre2020Signals] : pre2020Signals
+    };
+  }
+
+  if (revScore >= preScore && revScore >= autoScore && !hasExplicitAutonomous) {
+    return {
+      manualFamily: 'AFFILIATED_REVISED_RAF',
+      institutionCategory: 'Affiliated UG/PG College',
+      manualVersionLabel: 'NAAC Affiliated UG/PG College Manual (Revised 2020+ RAF)',
+      confidence: Math.min(98, 66 + revScore * 5 + (isAffiliated ? 4 : 0)),
+      requiresManualConfirmation: false,
+      signals: isAffiliated ? ['Affiliated institution status verified', ...revisedAffSignals] : revisedAffSignals
+    };
+  }
+
+  if (autoScore >= 2 || (hasExplicitAutonomous && !isAffiliated)) {
+    return {
+      manualFamily: 'AUTONOMOUS_COLLEGE_UNIVERSITY',
+      institutionCategory: 'Autonomous College / University',
+      manualVersionLabel: 'NAAC Autonomous College / University Manual',
+      confidence: Math.min(98, 66 + autoScore * 6),
+      requiresManualConfirmation: false,
+      signals: autonomousSignals
+    };
+  }
+
+  return {
+    manualFamily: 'UNIDENTIFIED_MANUAL',
+    institutionCategory: 'Unidentified / Ambiguous Institution Category',
+    manualVersionLabel: 'Unidentified / Ambiguous NAAC Manual Version (Confirmation Required)',
+    confidence: 35,
+    requiresManualConfirmation: true,
+    signals: [...pre2020Signals, ...revisedAffSignals, ...autonomousSignals],
+    confirmationReason: 'Only partial/single-version cue detected; human confirmation required before finalizing NAAC manual version.'
+  };
+}
 
 export function detectNaacManualType(fullText: string = '', pages: ExtractedPage[] = []): NAACManualType {
-  const lowerText = (fullText || '').toLowerCase();
+  return detectNaacManualProfile(fullText, pages).manualFamily;
+}
 
-  // Autonomous manual indicators
-  const hasAutonomous112 = pages.some(p => 
-    (p.metricHeaders?.includes('1.1.2') || p.text.includes('1.1.2')) && 
-    (p.text.toLowerCase().includes('syllabus revision') || p.text.toLowerCase().includes('revision was carried out'))
-  );
-  const hasAutonomousCBCS = pages.some(p => 
-    (p.metricHeaders?.includes('1.2.2') || p.text.includes('1.2.2')) && 
-    p.text.toLowerCase().includes('choice based credit system') &&
-    p.text.toLowerCase().includes('elective course system')
-  );
+export function getScopedKnowledgeBase(
+  manualFamily: NAACManualFamily,
+  targetSubCriterion?: string
+): CriterionKnowledgeMetric[] {
+  const effectiveFamily: NAACManualFamily = manualFamily === 'UNIDENTIFIED_MANUAL'
+    ? 'AFFILIATED_REVISED_RAF'
+    : manualFamily;
 
-  if (hasAutonomous112 || hasAutonomousCBCS) {
-    return 'AUTONOMOUS_COLLEGE_UNIVERSITY';
+  const base = (targetSubCriterion && targetSubCriterion.startsWith('2.'))
+    ? CRITERION_2_KNOWLEDGE_BASE
+    : (targetSubCriterion && targetSubCriterion.startsWith('1.')
+        ? CRITERION_1_KNOWLEDGE_BASE
+        : ALL_CRITERIA_KNOWLEDGE_BASE);
+
+  const dedup = new Map<string, CriterionKnowledgeMetric>();
+  for (const item of base) {
+    if (targetSubCriterion && targetSubCriterion !== 'All' && item.sub_criterion !== targetSubCriterion) {
+      continue;
+    }
+    const families = item.manual_families || (
+      item.manual_type === 'AUTONOMOUS'
+        ? ['AUTONOMOUS_COLLEGE_UNIVERSITY']
+        : (item.manual_type === 'AFFILIATED'
+            ? ['AFFILIATED_REVISED_RAF']
+            : ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'])
+    );
+    if (families.includes(effectiveFamily) && !dedup.has(item.metric_id)) {
+      dedup.set(item.metric_id, item);
+    }
   }
-
-  // Affiliated manual indicators
-  const isAffiliated = lowerText.includes('affiliated to') || lowerText.includes('affiliated with') || lowerText.includes('general degree') || lowerText.includes('undergraduate college');
-  const hasAffiliated121 = pages.some(p => (p.metricHeaders?.includes('1.2.1') || p.text.includes('1.2.1')) && p.text.toLowerCase().includes('number of certificate'));
-  const hasAffiliated122 = pages.some(p => (p.metricHeaders?.includes('1.2.2') || p.text.includes('1.2.2')) && p.text.toLowerCase().includes('percentage of students enrolled in certificate'));
-  const hasAffiliated132 = pages.some(p => (p.metricHeaders?.includes('1.3.2') || p.text.includes('1.3.2')) && p.text.toLowerCase().includes('undertaking project work'));
-
-  if (isAffiliated || hasAffiliated121 || hasAffiliated122 || hasAffiliated132) {
-    return 'AFFILIATED_UG_PG_COLLEGE';
-  }
-
-  return 'AFFILIATED_UG_PG_COLLEGE';
+  return Array.from(dedup.values());
 }
 
 export const CRITERION_1_KNOWLEDGE_BASE: CriterionKnowledgeMetric[] = [
@@ -620,38 +457,83 @@ export const CRITERION_1_KNOWLEDGE_BASE: CriterionKnowledgeMetric[] = [
   {
     metric_id: '1.1.1',
     sub_criterion: '1.1',
+    criterion: '1',
     manual_type: 'BOTH',
-    title: 'Curricular Planning and Implementation Process & Academic Calendar Adherence',
-    requirement_description: 'The institution ensures effective curriculum delivery through a well-planned and documented process including adherence to academic calendar, continuous internal assessment (CIE), and university BoS governance.',
-    expected_evidence: 'Academic Calendar Adherence Logs, Continuous Internal Evaluation (CIE) Schedules, BoS Representation Letters, Departmental Timetables, and Prospectus',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QlM',
+    semantic_concepts: ['curriculum delivery', 'academic calendar', 'lesson plan', 'internal assessment', 'course outcome', 'affiliated'],
+    checkpoints: [
+      { checkpoint_id: '1.1.1-CP1', name: 'Academic Calendar & Delivery Schedule Adherence', expected_artifact: 'Academic Calendar Adherence Logs & CIE Schedules', keywords: ['academic calendar', 'continuous internal assessment', 'cie', 'lesson plan', 'semester plan'] },
+      { checkpoint_id: '1.1.1-CP2', name: 'Departmental Course Files, Audits & Mentoring Logs', expected_artifact: 'Course Files, Timetable Allocations & Academic Audit Reports', keywords: ['course file', 'curriculum delivery', 'lesson plan', 'audited', 'bridge course', 'mentoring'] }
+    ],
+    title: 'Curricular Planning and Effective Curriculum Delivery Process',
+    requirement_description: 'The institution ensures effective curriculum delivery through a well-planned and documented process including adherence to academic calendar, lesson plans, and continuous internal evaluation.',
+    expected_evidence: 'Academic Calendar, Lesson Plans, Departmental Timetables, Course Files & Internal Audit Records',
     evidence_type: 'Academic Calendar & Delivery Records',
-    keywords: ['1.1.1', 'effective curriculum planning and delivery', 'academic calendar', 'continuous internal assessment', 'curriculum delivery', 'central routine', 'departmental routine', 'remedial classes', 'orientation classes', 'syllabus distribution'],
-    validation_rules: ['Verified adherence to academic calendar and examination timeline', 'Continuous internal assessment process documented with departmental routines'],
+    keywords: ['effective curriculum delivery', 'well planned and documented process', 'academic calendar', 'lesson plan', 'continuous internal assessment', 'course file'],
+    validation_rules: ['Verified documented process for curriculum delivery and academic calendar adherence'],
     scoring_weight: 20,
-    gap_conditions: 'Formal departmental course files or CIE evaluation records require consolidation prior to peer team visit.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Institutionalize an audit-defensible curriculum delivery mechanism aligned with affiliating university academic schedules.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Implement semester lesson plans, course files with CO-PO matrices, and continuous internal assessment (CIE) schedules countersigned by Dean Academics.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain verified course files, lesson plan delivery registers, departmental timetables, and continuous internal evaluation marks blue-books.\n• DVV & PEER-TEAM DEFENSE: Retain academic calendar adherence notifications and sample verified student answer scripts with student signatures for peer audit inspection.',
+    gap_conditions: 'Departmental course files, lesson plans, or internal audit logs require upload/verification.',
+    recommendation_template: 'Compile and upload signed departmental course files, semester lesson plans, academic calendars, and IQAC/university audit records.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Departmental Course Files, CIE Examination Schedules & University BoS Nomination Certificates',
-    why_it_matters_default: 'Metric 1.1.1 verifies that curriculum delivery follows a structured, planned process adhering to statutory academic schedules.',
-    what_to_do_default: 'Maintain verified course files with lesson plan delivery logs, departmental routines, and continuous internal assessment records.',
-    how_to_verify_default: 'Verify academic calendar timestamp alignment, CIE examination notifications, and departmental syllabus distribution logs.'
+    framework_version: 'NAAC Manual (Criterion 1 — Curricular Aspects)',
+    what_is_missing_default: 'Signed Departmental Course Files, Lesson Plans & Academic Audit Logs',
+    why_it_matters_default: 'Metric 1.1.1 verifies structured curriculum delivery aligned with academic schedules.',
+    what_to_do_default: 'Upload countersigned lesson plans, academic calendar adherence logs, and internal academic audit reports.',
+    how_to_verify_default: 'Inspect academic calendar dates, lesson plan execution records, and audit signatures.'
   },
   {
     metric_id: '1.1.2',
     sub_criterion: '1.1',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['certificate/diploma program', 'certificate/diploma', 'diploma program introduced', 'last five years'],
+    mismatch_concepts: ['syllabus revision', 'revision was carried out'],
+    checkpoints: [
+      { checkpoint_id: '1.1.2-CP1', name: 'Certificate / Diploma Program Sanction & Curriculum Catalog', expected_artifact: 'Year-wise List of Certificate/Diploma Programs Introduced with Approvals & Syllabi', keywords: ['certificate/diploma', 'diploma program', 'introduced during the last five years', 'details of the certificate'] }
+    ],
+    title: 'Number of Certificate / Diploma Programs Introduced During the Last Five Years',
+    requirement_description: 'Number of certificate/diploma programs introduced across the institution year-wise during the last five years.',
+    expected_evidence: 'Approved Brochures, Syllabi, Academic Council/BoS Approvals & Year-wise Lists of Certificate/Diploma Programs',
+    evidence_type: 'Certificate / Diploma Program Registers',
+    keywords: ['certificate/diploma program', 'diploma programs introduced', 'last five years', 'details of the certificate'],
+    validation_rules: ['Program list reconciled year-wise with formal approval notices and syllabi'],
+    scoring_weight: 15,
+    gap_conditions: 'Supporting brochures, syllabi, and formal approvals for introduced certificate/diploma programs require upload.',
+    recommendation_template: 'Upload the official year-wise master list of certificate/diploma programs introduced alongside brochures, contact-hour syllabi, and approval letters.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 1)',
+    what_is_missing_default: 'Signed Certificate/Diploma Program Lists, Brochures & Approval Letters',
+    why_it_matters_default: 'Documents institutional flexibility in introducing new skill-based certificate and diploma programs.',
+    what_to_do_default: 'Attach the approved year-wise list of certificate/diploma programs with syllabi and student enrollment details.',
+    how_to_verify_default: 'Verify program commencement notices and syllabi against the reported 5-year counts.'
+  },
+  {
+    metric_id: '1.1.2',
+    sub_criterion: '1.1',
+    criterion: '1',
     manual_type: 'AUTONOMOUS',
+    manual_families: ['AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['syllabus revision', 'revision was carried out', 'old vs new'],
+    mismatch_concepts: ['certificate/diploma program introduced'],
+    checkpoints: [
+      { checkpoint_id: '1.1.2-CP1', name: 'Academic Council Syllabus Revision Approval', expected_artifact: 'Academic Council Notification & Resolution Orders', keywords: ['academic council', 'resolution', 'syllabus revision', 'revision was carried out'] },
+      { checkpoint_id: '1.1.2-CP2', name: 'Comparative Course Delta Matrix (Old vs New)', expected_artifact: 'Comparative Course Delta Matrices Highlighting Revision %', keywords: ['delta', 'old vs new', 'revised courses', 'percentage of programmes'] }
+    ],
     title: 'Percentage of Programmes where Syllabus Revision was Carried Out (Last 5 Years)',
     requirement_description: 'Percentage of programmes in which syllabus revision was carried out during the last five years, backed by comparative old vs new course delta matrices.',
     expected_evidence: 'Official Syllabus Revision Notification, Comparative Course Delta Matrices (Old vs New), and Academic Council Approval Notices',
     evidence_type: 'Curriculum Revision Notification',
-    keywords: ['1.1.2', 'syllabus revision', 'curriculum revision', 'revision percentage', 'percentage of programmes', 'old vs new', 'comparison matrix', 'revised courses'],
-    validation_rules: ['Minimum 20% course delta highlighted per revised programme', 'Academic Council notification must match academic year stamp'],
+    keywords: ['syllabus revision', 'curriculum revision', 'revision percentage', 'percentage of programmes', 'old vs new', 'comparison matrix'],
+    validation_rules: ['Minimum 20% course delta highlighted per revised programme', 'Academic Council notification verified'],
     scoring_weight: 15,
     gap_conditions: 'Comparative course delta tables (old vs new) or Academic Council notifications not verified.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Formalize Academic Council and BoS syllabus revision approval resolutions across all programs undergoing curriculum updates.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Prepare comparative old-versus-new syllabus delta matrices highlighting course content changes exceeding 20%.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain Academic Council meeting minutes, BoS approval resolutions, and program-wise syllabus comparison documents.\n• DVV & PEER-TEAM DEFENSE: Document exact percentages of revised courses with course codes and university notifications for automated DVV reconciliation.',
+    recommendation_template: 'Upload Academic Council/BoS resolutions and comparative old-versus-new syllabus delta matrices showing revision percentages.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
+    framework_version: 'NAAC Autonomous Manual (Criterion 1)',
     what_is_missing_default: 'Comparative Course Delta Matrices (Old vs New) & Academic Council Approval Notices',
     why_it_matters_default: 'Quantitative proof of curriculum dynamism requires comparative old-vs-new delta matrices.',
     what_to_do_default: 'Publish approved syllabus revision matrices certified by Academic Council and Board of Studies.',
@@ -660,20 +542,57 @@ export const CRITERION_1_KNOWLEDGE_BASE: CriterionKnowledgeMetric[] = [
   {
     metric_id: '1.1.3',
     sub_criterion: '1.1',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['participation of full time teachers', 'various bodies', 'bos', 'academic council'],
+    mismatch_concepts: ['employability', 'entrepreneurship', 'skill development'],
+    checkpoints: [
+      { checkpoint_id: '1.1.3-CP1', name: 'Faculty Participation in University BoS / Academic Council', expected_artifact: 'University Nomination Letters, Appointment Orders & Meeting Attendance Certificates', keywords: ['participation of full time teachers', 'various bodies', 'bos', 'academic council', 'teachers participating'] }
+    ],
+    title: 'Percentage of Participation of Full-Time Teachers in Various Academic Bodies (BoS & Academic Council)',
+    requirement_description: 'Percentage of participation of full time teachers in various bodies of the Universities/Autonomous Colleges/Other Colleges such as BoS and Academic Council during the last five years.',
+    expected_evidence: 'University Nomination Letters, BoS / Academic Council Membership Orders & Year-wise Participation Records',
+    evidence_type: 'BoS / Academic Council Nomination Records',
+    keywords: ['participation of full time teachers', 'various bodies', 'bos', 'academic council', 'teachers participating'],
+    validation_rules: ['Official university/college nomination orders verified against year-wise counts'],
+    scoring_weight: 10,
+    gap_conditions: 'Official university nomination orders or BoS/Academic Council participation letters require upload and DVV reconciliation.',
+    recommendation_template: 'Collect university nomination letters, Academic Council/BoS attendance proofs, and reconcile teacher counts against DVV records.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 1)',
+    what_is_missing_default: 'University Nomination Letters & BoS / Academic Council Attendance Certificates',
+    why_it_matters_default: 'Demonstrates faculty engagement in university-level curriculum design and governance.',
+    what_to_do_default: 'Upload signed university nomination letters and BoS/Academic Council meeting attendance records.',
+    how_to_verify_default: 'Cross-check faculty nomination dates against affiliating university orders.'
+  },
+  {
+    metric_id: '1.1.3',
+    sub_criterion: '1.1',
+    criterion: '1',
     manual_type: 'AUTONOMOUS',
+    manual_families: ['AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['employability', 'entrepreneurship', 'skill development'],
+    mismatch_concepts: ['participation of full time teachers in various bodies'],
+    checkpoints: [
+      { checkpoint_id: '1.1.3-CP1', name: 'Course Syllabi Highlighting Employability & Skills', expected_artifact: 'Course Syllabi with Units Focused on Employability/Skills/Entrepreneurship', keywords: ['employability', 'entrepreneurship', 'skill development', 'practical training'] },
+      { checkpoint_id: '1.1.3-CP2', name: 'Department Skill & Employability Mapping Matrix', expected_artifact: 'Department-wise Skill Course Outcome Mapping Matrix', keywords: ['mapping', 'matrix', 'courses having focus', 'course outcome'] }
+    ],
     title: 'Average Percentage of Courses Having Focus on Employability, Entrepreneurship & Skill Development',
     requirement_description: 'Average percentage of courses having focus on employability/entrepreneurship/skill development offered across all programs.',
     expected_evidence: 'Course Syllabi with Highlighted Units Focusing on Employability/Skill/Entrepreneurship, Department Mapping Matrix, and BoS Approval',
     evidence_type: 'Academic Council Approval',
-    keywords: ['1.1.3', 'employability', 'entrepreneurship', 'skill development', 'industry relevant', 'practical training', 'hands-on labs', 'skill-oriented courses'],
+    keywords: ['employability', 'entrepreneurship', 'skill development', 'industry relevant', 'practical training'],
     validation_rules: ['Highlight exact syllabus lines and course outcome codes addressing skills/employability'],
     scoring_weight: 10,
     gap_conditions: 'Course syllabi unit highlighting or department mapping matrices not fully verified.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Integrate explicit focus on Employability, Entrepreneurship, and Skill Development across academic programs as mandated by NAAC.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Map syllabus units to professional skills and industry certifications approved by Departmental Advisory Committees.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Archive course syllabi highlighting employability units, BoS meeting minutes, and department skill course outcome matrices.\n• DVV & PEER-TEAM DEFENSE: Retain signed department mapping matrices linking course codes directly to employability outcomes for peer-team verification.',
+    recommendation_template: 'Upload course syllabi highlighting employability units alongside BoS minutes and department skill mapping matrices.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
+    framework_version: 'NAAC Autonomous Manual (Criterion 1)',
     what_is_missing_default: 'Course Syllabi with Highlighted Skill/Employability Units & Department Mapping Matrices',
-    why_it_matters_default: 'Demonstrates tangible alignment of curricular modules with graduate employability and entrepreneurship.',
+    why_it_matters_default: 'Demonstrates alignment of curricular modules with graduate employability and entrepreneurship.',
     what_to_do_default: 'Maintain department-wise course mapping matrices with syllabus unit excerpts.',
     how_to_verify_default: 'Cross-reference course outcomes (COs) and highlighted syllabus units with department syllabi.'
   },
@@ -684,100 +603,170 @@ export const CRITERION_1_KNOWLEDGE_BASE: CriterionKnowledgeMetric[] = [
   {
     metric_id: '1.2.1',
     sub_criterion: '1.2',
+    criterion: '1',
     manual_type: 'AFFILIATED',
-    title: 'Number of Certificate / Value-Added Courses Offered & Online MOOCs (SWAYAM/NPTEL)',
-    requirement_description: 'Number of Certificate/Value added courses offered and online courses of MOOCs, SWAYAM, NPTEL etc. where students have enrolled and completed during the last five years.',
-    expected_evidence: 'Brochures, Course Syllabi, Student Enrollment Lists, and Attendance Registers for Certificate / Value-Added Courses',
-    evidence_type: 'Certificate Course Catalog & Rosters',
-    keywords: ['1.2.1', 'number of certificate/value added courses', 'certificate/value added courses offered', 'online courses of moocs, swayam, nptel', 'value-added courses', 'certificate courses'],
-    validation_rules: ['Verified roster of certificate and value-added courses offered across the 5-year assessment period', 'Syllabus and duration documented with formal course codes'],
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['new courses introduced', 'new courses', 'total number of courses'],
+    mismatch_concepts: ['certificate/value added courses offered', 'moocs, swayam, nptel'],
+    checkpoints: [
+      { checkpoint_id: '1.2.1-CP1', name: 'New Courses Introduced Master List & Approvals', expected_artifact: 'Program-wise Master List of Newly Introduced Courses, Syllabi & Academic Council/University Sanctions', keywords: ['new courses introduced', 'how many new courses', 'details of the new courses'] }
+    ],
+    title: 'Percentage of New Courses Introduced Out of the Total Number of Courses Across All Programs (Last 5 Years)',
+    requirement_description: 'Percentage of new courses introduced out of the total number of courses across all programs offered during the last five years.',
+    expected_evidence: 'Approved Program Structures, New Course Syllabi, University/Academic Council Notifications & DVV-Reconciled Course Lists',
+    evidence_type: 'New Courses Catalog & University Sanctions',
+    keywords: ['new courses introduced', 'how many new courses', 'details of the new courses', 'total number of courses'],
+    validation_rules: ['New course counts match unique course codes across programs during last five years'],
     scoring_weight: 15,
-    gap_conditions: 'Scale certificate and value-added offerings across all academic departments with structured 30+ hour curricula.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Offer at least 30 distinct Certificate and Value-Added courses with documented contact hours meeting NAAC top-tier benchmarks.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Formulate structured course syllabi with >=30 contact hours, distinct curriculum modules, and scheduled faculty workload allocations.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Compile official BoS sanction resolutions, syllabus brochures (>=30 hours), student enrollment rosters, and completion certificates.\n• DVV & PEER-TEAM DEFENSE: Retain daily student attendance sheets with student signatures to defend course duration against DVV scrutiny.',
+    gap_conditions: 'Certified master list of newly introduced courses and university/Academic Council approval documents require verification.',
+    recommendation_template: 'Upload the certified list of newly introduced courses with unique course codes, syllabi, and university notifications matching DVV figures.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Master List of Certificate/Value-Added Courses with Syllabi, Course Codes, and Assessment Logs',
-    why_it_matters_default: 'Evaluates institutional initiative in enriching student skills through supplementary certified programs.',
-    what_to_do_default: 'Maintain comprehensive dossiers for all certificate courses including syllabi, attendance registers, and certificates.',
-    how_to_verify_default: 'Verify course commencement notices, approved syllabus documents, and student enrollment registers.'
+    framework_version: 'NAAC Pre-2020 Affiliated / Autonomous Manual (Criterion 1)',
+    what_is_missing_default: 'Certified Master List of Newly Introduced Courses with Syllabi & Approval Notifications',
+    why_it_matters_default: 'Evaluates curriculum renewal and introduction of contemporary courses across programs.',
+    what_to_do_default: 'Provide certified course catalogs marking newly introduced course codes and university approval orders.',
+    how_to_verify_default: 'Reconcile newly introduced course count against total courses across all programs.'
   },
   {
     metric_id: '1.2.1',
     sub_criterion: '1.2',
-    manual_type: 'AUTONOMOUS',
-    title: 'Percentage of New Courses Introduced Across All Programs During Last 5 Years',
-    requirement_description: 'Percentage of new courses introduced across all programs during the last five years with university/statutory approval orders.',
-    expected_evidence: 'Academic Council Resolution for New Courses, Course Structure, and Syllabi Copies',
-    evidence_type: 'Elective Course Catalog',
-    keywords: ['1.2.1', 'new courses', 'new courses introduced', 'curriculum introduction', 'new elective courses', 'course approvals'],
-    validation_rules: ['Verification of course introduction year within the 5-year assessment window', 'Signed academic council sanction document'],
-    scoring_weight: 12,
-    gap_conditions: 'Academic Council approval orders or new course syllabi copies require indexing.',
-    recommendation_template: 'Maintain master list of newly introduced courses with Academic Council sanction orders and syllabus copies.',
-    mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Master List of Newly Introduced Courses with Academic Council Sanctions',
-    why_it_matters_default: 'Evaluates curriculum dynamism and responsiveness to modern educational paradigms.',
-    what_to_do_default: 'Upload Academic Council minutes ratifying all newly introduced courses across departments.',
-    how_to_verify_default: 'Cross-check course introduction dates against statutory meeting minutes.'
-  },
-  {
-    metric_id: '1.2.2',
-    sub_criterion: '1.2',
+    criterion: '1',
     manual_type: 'AFFILIATED',
-    title: 'Percentage of Students Enrolled in Certificate / Value-Added & Online MOOCs',
-    requirement_description: 'Percentage of students enrolled in Certificate/ Value added courses and also completed online courses of MOOCs, SWAYAM, NPTEL etc. as against total students during last 5 years.',
-    expected_evidence: 'Student Enrollment Registers, Attendance Records, and Completion Certificates for Certificate / Value-Added Courses',
-    evidence_type: 'Student Certificate Enrollment Registers',
-    keywords: ['1.2.2', 'percentage of students enrolled in certificate', 'students enrolled in certificate/ value added courses', 'online courses of moocs', 'swayam, nptel', 'dvv verification'],
-    validation_rules: ['Student enrollment numbers substantiated year-wise against institutional extended profile', 'DVV verified counts accurately cross-referenced'],
+    manual_families: ['AFFILIATED_REVISED_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['certificate', 'value added', 'value-added', 'moocs', 'swayam', 'nptel'],
+    mismatch_concepts: ['new courses introduced out of the total number of courses'],
+    checkpoints: [
+      { checkpoint_id: '1.2.1-CP1', name: 'Notification & Approved List of Add-on / Value-Added Courses', expected_artifact: 'Course Notification & Official List of Certificate / Value-Added Courses', keywords: ['certificate', 'value added', 'value-added', 'moocs', 'swayam', 'nptel'] },
+      { checkpoint_id: '1.2.1-CP2', name: 'Course Curriculum Structure & Contact Hours (>=30 Hours)', expected_artifact: 'Syllabi Specifying Minimum 30 Contact Hours & Assessment Procedures', keywords: ['30 contact hours', '30 hours', 'curriculum structure', 'course syllabus'] }
+    ],
+    title: 'Number of Certificate / Value-Added Courses Offered & Online MOOCs (SWAYAM/NPTEL)',
+    requirement_description: 'Number of Certificate/Value added courses offered and online courses of MOOCs, SWAYAM, NPTEL etc. where students have enrolled and completed during the last five years.',
+    expected_evidence: 'Brochures, Course Syllabi (>=30 Hours), Student Enrollment Lists, and Completion Logs',
+    evidence_type: 'Certificate Course Catalog & Rosters',
+    keywords: ['certificate/value added courses offered', 'online courses of moocs', 'swayam', 'nptel', 'value-added courses'],
+    validation_rules: ['Verified roster of certificate/value-added courses offered across the 5-year period with >=30 hours syllabus'],
     scoring_weight: 15,
-    gap_conditions: 'Expand student enrollment into certificate and MOOC programs to achieve high institutional participation across all departments.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Maintain institutional student enrollment exceeding 20% in certificate and value-added courses across all academic programs.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Systematize departmental course enrollment drives and track unique student participants without duplication.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Compile unique student enrollment registers with institutional roll numbers, attendance sheets, and certificates signed by Dean Academics.\n• DVV & PEER-TEAM DEFENSE: Reconcile unique student enrollment counts directly against Extended Profile 1.1 to prevent DVV data mismatches.',
+    gap_conditions: 'Brochures, >=30 hour syllabi, and student completion records for certificate/value-added courses require verification.',
+    recommendation_template: 'Compile signed brochures, >=30-hour course syllabi, student enrollment rosters, and completion certificates.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Consolidated Student Enrollment Registers with Unique Student IDs and Completion Certificates',
-    why_it_matters_default: 'Measures student engagement in supplementary value-added learning beyond regular curriculum.',
-    what_to_do_default: 'Introduce departmental incentives and open elective credit recognition to scale student participation in certificate courses.',
-    how_to_verify_default: 'Audit year-wise student enrollment registers and verify DVV input alignment.'
+    framework_version: 'NAAC Revised Affiliated UG/PG Manual (Criterion 1)',
+    what_is_missing_default: 'Master List of Certificate/Value-Added Courses with Syllabi & Contact-Hour Logs',
+    why_it_matters_default: 'Evaluates institutional initiative in enriching student skills through supplementary certified programs.',
+    what_to_do_default: 'Maintain comprehensive dossiers for all certificate courses including syllabi, attendance registers, and certificates.',
+    how_to_verify_default: 'Verify course commencement notices, >=30-hour syllabi, and student enrollment registers.'
   },
   {
     metric_id: '1.2.2',
     sub_criterion: '1.2',
-    manual_type: 'AUTONOMOUS',
-    title: 'Implementation of Choice Based Credit System (CBCS) / Elective Course System',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['choice based credit system', 'cbcs', 'elective course system', 'programs in which cbcs'],
+    mismatch_concepts: ['percentage of students enrolled in certificate', 'value added courses'],
+    checkpoints: [
+      { checkpoint_id: '1.2.2-CP1', name: 'CBCS / Elective Course System Implementation Proofs', expected_artifact: 'University Regulations / Curriculum Structure Showing CBCS / Elective Implementation Across Programs', keywords: ['choice based credit system', 'cbcs', 'elective course system', 'programs in which cbcs'] }
+    ],
+    title: 'Percentage of Programs in Which Choice Based Credit System (CBCS) / Elective Course System Has Been Implemented',
     requirement_description: 'Percentage of programs in which Choice Based Credit System (CBCS) / elective course system has been implemented across the institution.',
-    expected_evidence: 'Institutional CBCS Policy Document, University Affiliation Order / Autonomous Statute, and Departmental Elective Baskets',
-    evidence_type: 'CBCS Implementation Order',
-    keywords: ['1.2.2', 'cbcs', 'choice based credit system', 'elective course system', 'open electives', 'professional electives'],
-    validation_rules: ['CBCS framework clearly delineated in academic regulations handbook', 'Open elective student enrollment registers verified'],
+    expected_evidence: 'University / Institutional Academic Regulations, Minutes of BoS/Academic Council, and Program Structure Showing CBCS/Electives',
+    evidence_type: 'CBCS Implementation & Regulation Records',
+    keywords: ['choice based credit system', 'cbcs', 'elective course system', 'programs in which cbcs'],
+    validation_rules: ['CBCS / elective structure documented in university regulations and program curricula'],
     scoring_weight: 14,
-    gap_conditions: 'CBCS regulations handbook and departmental elective baskets require certification.',
-    recommendation_template: 'Maintain official CBCS regulatory handbook with open elective enrollment registers and statutory notifications.',
+    gap_conditions: 'Official university CBCS regulations, BoS minutes, and program elective baskets require attachment.',
+    recommendation_template: 'Upload university academic regulations confirming CBCS/elective structure along with program-wise elective course lists.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Institutional CBCS Implementation Policy Document & Departmental Elective Course Baskets',
-    why_it_matters_default: 'Requires statutory proof of elective choice and interdisciplinary credit flexibility.',
-    what_to_do_default: 'Publish Academic Council regulations governing elective and interdisciplinary course pathways.',
-    how_to_verify_default: 'Verify academic regulations and elective enrollment rosters.'
+    framework_version: 'NAAC Pre-2020 Affiliated / Autonomous Manual (Criterion 1)',
+    what_is_missing_default: 'University Academic Regulations & Program-Wise CBCS / Elective Course Lists',
+    why_it_matters_default: 'Verifies academic flexibility through credit choice and interdisciplinary/departmental electives.',
+    what_to_do_default: 'Upload affiliating university/statutory CBCS notifications and program curriculum structures.',
+    how_to_verify_default: 'Verify program count implementing CBCS/elective system against total offered programs.'
+  },
+  {
+    metric_id: '1.2.2',
+    sub_criterion: '1.2',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_REVISED_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['students enrolled in certificate', 'value added courses', 'online courses of moocs'],
+    mismatch_concepts: ['choice based credit system', 'elective course system'],
+    checkpoints: [
+      { checkpoint_id: '1.2.2-CP1', name: 'Enrolled Student Attendance Registers in Certificate Courses', expected_artifact: 'Year-wise Student Enrollment Lists & Signed Attendance Sheets', keywords: ['students enrolled in certificate', 'attendance register', 'enrollment list'] },
+      { checkpoint_id: '1.2.2-CP2', name: 'Course Completion Certificates Issued to Students', expected_artifact: 'Sample Completion Certificates Issued to Enrolled Students', keywords: ['completion certificates', 'certificates issued', 'swayam', 'nptel'] }
+    ],
+    title: 'Percentage of Students Enrolled in Certificate / Value-Added Courses & Online MOOCs',
+    requirement_description: 'Percentage of students enrolled in Certificate/Value added courses and also completed online courses of MOOCs, SWAYAM, NPTEL etc. as against total students during last 5 years.',
+    expected_evidence: 'Student Enrollment Registers, Signed Attendance Sheets, and Completion Certificates',
+    evidence_type: 'Student Certificate Enrollment Registers',
+    keywords: ['percentage of students enrolled in certificate', 'value added courses', 'online courses of moocs'],
+    validation_rules: ['Student enrollment reconciled year-wise with unique roll numbers and completion certificates'],
+    scoring_weight: 15,
+    gap_conditions: 'Signed attendance registers and completion certificates for enrolled students require verification.',
+    recommendation_template: 'Upload year-wise student enrollment rosters with roll numbers, attendance sheets, and completion certificates.',
+    mandatory: true,
+    framework_version: 'NAAC Revised Affiliated UG/PG Manual (Criterion 1)',
+    what_is_missing_default: 'Consolidated Student Enrollment Registers, Attendance Logs & Completion Certificates',
+    why_it_matters_default: 'Measures student participation in supplementary value-added learning.',
+    what_to_do_default: 'Reconcile unique student enrollments against Extended Profile 1.1 and attach completion proofs.',
+    how_to_verify_default: 'Audit year-wise student enrollment rosters and sample completion certificates.'
   },
   {
     metric_id: '1.2.3',
     sub_criterion: '1.2',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['subject related certificate', 'certificate/ diploma programs/add- on programs', 'students enrolled'],
+    mismatch_concepts: ['credit transfer policy'],
+    checkpoints: [
+      { checkpoint_id: '1.2.3-CP1', name: 'Student Enrollment in Subject-Related Certificate / Diploma / Add-on Programs', expected_artifact: 'Year-wise Student Enrollment Lists, Attendance Records & Certificates for Add-on/Certificate Programs', keywords: ['subject related certificate', 'diploma programs/add', 'students enrolled in each of the certificate'] }
+    ],
+    title: 'Average Percentage of Students Enrolled in Subject-Related Certificate / Diploma / Add-on Programs',
+    requirement_description: 'Average percentage of students enrolled in subject related Certificate/Diploma programs/Add-on programs as against the total number of students during the last five years.',
+    expected_evidence: 'Subject-Related Certificate/Add-on Enrollment Lists, Attendance Sheets & Completion Certificates',
+    evidence_type: 'Add-on Certificate Enrollment Records',
+    keywords: ['subject related certificate', 'diploma programs/add', 'add-on programs', 'students enrolled'],
+    validation_rules: ['Year-wise participant lists reconciled with Extended Profile total student counts'],
+    scoring_weight: 12,
+    gap_conditions: 'Student enrollment lists, attendance records, and completion certificates for add-on programs require upload.',
+    recommendation_template: 'Upload year-wise enrollment rosters, attendance sheets, and completion certificates for all subject-related add-on programs.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 1)',
+    what_is_missing_default: 'Year-wise Add-on Program Enrollment Lists, Attendance Sheets & Certificates',
+    why_it_matters_default: 'Demonstrates student participation in curriculum-supplementing certificate/diploma programs.',
+    what_to_do_default: 'Compile participant lists and signed attendance records matching reported percentages.',
+    how_to_verify_default: 'Cross-check year-wise student counts against official admission rolls and certificates.'
+  },
+  {
+    metric_id: '1.2.3',
+    sub_criterion: '1.2',
+    criterion: '1',
     manual_type: 'AUTONOMOUS',
+    manual_families: ['AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['moocs', 'swayam', 'nptel', 'credit transfer', 'equivalence policy'],
+    mismatch_concepts: ['subject related certificate'],
+    checkpoints: [
+      { checkpoint_id: '1.2.3-CP1', name: 'MOOCs Credit Transfer Policy & Equivalence Approvals', expected_artifact: 'Academic Council Credit Transfer Policy & Student Marksheet Transcripts', keywords: ['moocs', 'swayam', 'credit transfer', 'equivalence'] }
+    ],
     title: 'Add-on / Certificate / Value-Added Programs & Credit Transfer Policy (MOOCs/SWAYAM/NPTEL)',
-    requirement_description: 'Institution offers certificate and value-added programs along with credit transfer provisions for online MOOCs (SWAYAM, NPTEL, Coursera).',
-    expected_evidence: 'Institutional Credit Transfer Policy, MOOC Grade Equivalence Notifications, and Dean Academics Approval Certificates',
-    evidence_type: 'MOOCs/SWAYAM Credit Transfer Policy',
-    keywords: ['1.2.3', 'moocs', 'swayam', 'nptel', 'credit transfer', 'online courses', 'equivalence policy'],
-    validation_rules: ['Formal credit transfer resolution passed by Academic Council', 'Student marksheet sample showing credit transfer endorsement'],
+    requirement_description: 'Institution offers certificate and value-added programs along with credit transfer provisions for online MOOCs.',
+    expected_evidence: 'Institutional Credit Transfer Policy, MOOC Grade Equivalence Notifications & Approval Certificates',
+    evidence_type: 'MOOCs Credit Transfer Policy',
+    keywords: ['moocs', 'swayam', 'nptel', 'credit transfer', 'equivalence policy'],
+    validation_rules: ['Formal credit transfer resolution passed by Academic Council'],
     scoring_weight: 14,
     gap_conditions: 'Credit transfer equivalence policy or student grade transcripts require formal notification.',
-    recommendation_template: 'Formalize Academic Council credit transfer policy recognizing online SWAYAM/NPTEL certifications for academic credit.',
+    recommendation_template: 'Upload Academic Council credit transfer resolutions and sample student credit transfer transcripts.',
     mandatory: false,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
+    framework_version: 'NAAC Autonomous Manual (Criterion 1)',
     what_is_missing_default: 'Institutional Credit Transfer & Grade Equivalence Policy for Online MOOCs',
-    why_it_matters_default: 'Promotes national digital education integration through credit equivalence.',
+    why_it_matters_default: 'Promotes digital education integration through formal credit equivalence.',
     what_to_do_default: 'Adopt UGC MOOC credit transfer regulations via Academic Council resolution.',
     how_to_verify_default: 'Verify student credit transfer records and Academic Council notifications.'
   },
@@ -788,62 +777,139 @@ export const CRITERION_1_KNOWLEDGE_BASE: CriterionKnowledgeMetric[] = [
   {
     metric_id: '1.3.1',
     sub_criterion: '1.3',
+    criterion: '1',
     manual_type: 'BOTH',
-    title: 'Integration of Crosscutting Issues (Professional Ethics, Gender, Human Values, Environment & Sustainability)',
-    requirement_description: 'Institution integrates crosscutting issues relevant to Professional Ethics, Gender Equality, Human Values, Environment and Sustainability in transacting the Curriculum.',
-    expected_evidence: 'Curriculum Cross-Cutting Matrix, Departmental Course Syllabi Excerpts with Highlighted Units, and Activity Reports',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QlM',
+    semantic_concepts: ['crosscutting', 'cross- cutting', 'cross cutting', 'gender', 'environment and sustainability', 'human values', 'professional ethics'],
+    checkpoints: [
+      { checkpoint_id: '1.3.1-CP1', name: 'Cross-Cutting Issues Curriculum Integration (Gender, Environment, Values, Ethics)', expected_artifact: 'Course List & Syllabi Excerpts Addressing Cross-Cutting Issues', keywords: ['gender', 'environment', 'sustainability', 'human values', 'professional ethics', 'cross'] }
+    ],
+    title: 'Integration of Crosscutting Issues (Gender, Environment & Sustainability, Human Values, Professional Ethics)',
+    requirement_description: 'Institution integrates crosscutting issues relevant to Gender, Environment and Sustainability, Human Values and Professional Ethics into the curriculum.',
+    expected_evidence: 'Course Lists, Highlighted University/Institutional Syllabi Excerpts & Activity Reports',
     evidence_type: 'Cross-Cutting Syllabus Modules',
-    keywords: ['1.3.1', 'integrates crosscutting issues', 'professional ethics', 'gender', 'human values', 'environment and sustainability', 'women empowerment', 'gender and sexuality', 'environmental ethics', 'compulsory environmental studies', 'peace and value education'],
-    validation_rules: ['Course syllabi include dedicated units in ethical, environmental, gender, or human values', 'Departmental offerings documented across humanities, science, and professional studies'],
+    keywords: ['crosscutting', 'cross- cutting', 'gender', 'environment and sustainability', 'human values', 'professional ethics'],
+    validation_rules: ['Courses addressing Gender, Environment, Human Values, and Professional Ethics identified in curriculum'],
     scoring_weight: 15,
-    gap_conditions: 'Consolidate department-level modules into a unified Institutional Master Cross-Cutting Curriculum Matrix.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Embed cross-cutting themes of Professional Ethics, Gender Equality, Human Values, Environment and Sustainability across core curricula.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Index relevant syllabus modules across engineering and humanities departments and maintain student outreach activity logs.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain course syllabi highlighting cross-cutting units, Internal Complaint Committee (ICC) annual reports, and green audit reports.\n• DVV & PEER-TEAM DEFENSE: Submit university syllabus extracts and photos of sustainability infrastructure (solar, water harvesting) for peer review defense.',
+    gap_conditions: 'Consolidated list and description of courses addressing cross-cutting themes require primary syllabus documentation.',
+    recommendation_template: 'Upload the structured mapping of courses addressing Ethics, Gender, Environment, and Human Values with highlighted syllabus units.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Institutional Master Cross-Cutting Curriculum Matrix Indexing Syllabi Units Across All Departments',
-    why_it_matters_default: 'Metric 1.3.1 verifies holistic student development through ethical, environmental, and gender sensitisation modules.',
-    what_to_do_default: 'Compile departmental cross-cutting syllabus excerpts into a unified IQAC curriculum compendium.',
-    how_to_verify_default: 'Cross-check department syllabi for dedicated modules addressing ethics, gender, environment, and human values.'
+    framework_version: 'NAAC Manual (Criterion 1 — Curricular Aspects)',
+    what_is_missing_default: 'Course Mapping & Highlighted Syllabi Addressing Cross-Cutting Issues',
+    why_it_matters_default: 'Verifies integration of ethical, environmental, and gender-equity perspectives into curriculum delivery.',
+    what_to_do_default: 'Compile university/course syllabi highlighting cross-cutting modules alongside co-curricular activity reports.',
+    how_to_verify_default: 'Cross-check syllabus course codes against institutional narrative claims.'
   },
   {
     metric_id: '1.3.2',
     sub_criterion: '1.3',
+    criterion: '1',
     manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['value added courses', 'value-added courses', 'transferable and life skills', 'life skills'],
+    mismatch_concepts: ['undertaking project work', 'field projects / internships'],
+    checkpoints: [
+      { checkpoint_id: '1.3.2-CP1', name: 'Value-Added Courses Imparting Transferable & Life Skills', expected_artifact: 'Brochures, Syllabi, Student Lists & Certificates for Value-Added Life Skills Courses', keywords: ['value added courses', 'transferable and life skills', 'value-added courses', 'life skills'] }
+    ],
+    title: 'Number of Value-Added Courses Imparting Transferable and Life Skills Offered (Last 5 Years)',
+    requirement_description: 'Number of value added courses imparting transferable and life skills offered during the last five years.',
+    expected_evidence: 'Brochures, Syllabi, Enrollment Rosters, Attendance Records & Certificates for Value-Added Life-Skill Courses',
+    evidence_type: 'Value-Added Courses Catalog & Rosters',
+    keywords: ['value added courses imparting transferable and life skills', 'value-added courses', 'life skills'],
+    validation_rules: ['Courses distinct from regular curriculum, >=30 hours duration, reconciled with DVV count'],
+    scoring_weight: 15,
+    gap_conditions: 'Brochures, course curricula, and attendance sheets for value-added life-skill courses require upload and DVV verification.',
+    recommendation_template: 'Upload course brochures, syllabus outlines, signed attendance rosters, and completion certificates reconciling with DVV-accepted course count.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 1)',
+    what_is_missing_default: 'Brochures, Syllabi & Signed Attendance Lists for Value-Added Life-Skill Courses',
+    why_it_matters_default: 'Verifies institutional offering of value-added courses enhancing transferable and life skills.',
+    what_to_do_default: 'Compile course brochures, attendance registers, and student certificates matching DVV verified count.',
+    how_to_verify_default: 'Verify course duration, transferable/life-skill syllabus focus, and participant rosters.'
+  },
+  {
+    metric_id: '1.3.2',
+    sub_criterion: '1.3',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_REVISED_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['undertaking project work', 'field work', 'internships'],
+    mismatch_concepts: ['value added courses imparting transferable and life skills'],
+    checkpoints: [
+      { checkpoint_id: '1.3.2-CP1', name: 'Student Lists Undertaking Project Work / Field Work / Internships', expected_artifact: 'Program-wise Student Lists, Internship Letters & Project Certificates', keywords: ['undertaking project work', 'field work', 'internships'] }
+    ],
     title: 'Percentage of Students Undertaking Project Work / Field Work / Internships',
     requirement_description: 'Percentage of students undertaking project work/field work/ internships (Data for the latest completed academic year).',
-    expected_evidence: 'Consolidated Student Project Lists, Internship Completion Letters, Field Study Reports, and Departmental Guide Sign-Off Rosters',
+    expected_evidence: 'Consolidated Student Project Lists, Internship Completion Letters, Field Study Reports, and Guide Sign-Off Rosters',
     evidence_type: 'Student Project & Field Work Registers',
-    keywords: ['1.3.2', 'percentage of students undertaking project work', 'field work', 'internships', 'number of students undertaking project work', 'project work/field work/ internships'],
-    validation_rules: ['Total student count undertaking project/field work authenticated against institutional enrollment', 'Departmental project reports and supervisor rosters maintained'],
+    keywords: ['percentage of students undertaking project work', 'field work', 'internships'],
+    validation_rules: ['Participating student counts reconciled with Extended Profile 1.1 and backed by project/internship proofs'],
     scoring_weight: 15,
-    gap_conditions: 'Maintain centralized departmental registers with project reports and guide endorsements for seamless DVV peer audit.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Ensure at least 50% of enrolled students participate in bona fide industry internships, field studies, or research projects.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Maintain structured departmental internship logs, supervisor evaluations, and signed industry mentor completion certificates.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Archive student internship completion letters on corporate letterheads, project dissertations, and supervisor evaluation rubrics.\n• DVV & PEER-TEAM DEFENSE: Cross-reconcile project student headcounts with university examination rolls and Extended Profile 1.1 to ensure 100% DVV clearance.',
+    gap_conditions: 'Certified project/internship student lists and completion certificates require verification.',
+    recommendation_template: 'Upload certified department-wise lists of students completing projects/internships along with organization certificates.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Consolidated Project/Field Work Registers with Student Names, Project Titles, and Guide Sign-Offs',
-    why_it_matters_default: 'Validates experiential, hands-on learning through fieldwork, internships, and research projects.',
-    what_to_do_default: 'Maintain department project completion registers with authenticated student project reports.',
-    how_to_verify_default: 'Verify student project titles, guide signatures, field visit logs, and institutional summary lists.'
+    framework_version: 'NAAC Revised Affiliated UG/PG Manual (Criterion 1)',
+    what_is_missing_default: 'Consolidated Project/Internship Student Lists & Completion Certificates',
+    why_it_matters_default: 'Validates experiential learning through fieldwork, internships, and projects.',
+    what_to_do_default: 'Maintain department project/internship completion registers signed by HoDs and industry mentors.',
+    how_to_verify_default: 'Verify student project/internship completion letters and unique headcounts.'
   },
   {
     metric_id: '1.3.2',
     sub_criterion: '1.3',
+    criterion: '1',
     manual_type: 'AUTONOMOUS',
-    title: 'Value-Added Certificate Courses (30+ Contact Hours) & Student Projects / Field Work / Internships',
-    requirement_description: 'Number of Value-Added certificate courses offered with 30+ contact hours and percentage of students undertaking field work/internships/project work.',
-    expected_evidence: 'List of Value-Added Courses with Syllabi, Attendance Registers, Completion Certificates, and Internship Completion Logs',
-    evidence_type: 'Value-Added Course Syllabi & Registers',
-    keywords: ['1.3.2', 'value-added courses', 'contact hours', '30 hours', 'internships', 'student projects', 'field work'],
-    validation_rules: ['Value-added courses have minimum 30 contact hours documented with syllabus and assessment', 'Student attendance registers signed by coordinator'],
+    manual_families: ['AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['value-added', '30+ contact hours', 'internships', 'field work'],
+    checkpoints: [
+      { checkpoint_id: '1.3.2-CP1', name: 'Value-Added Courses (>=30 Contact Hours) & Student Project/Internship Dossiers', expected_artifact: 'Syllabi, Attendance Registers, Completion Certificates & Internship Logs', keywords: ['value-added', 'contact hours', 'internships', 'student projects'] }
+    ],
+    title: 'Value-Added Certificate Courses & Student Projects / Field Work / Internships',
+    requirement_description: 'Value-added courses offered with 30+ contact hours and students undertaking field work/internships/project work.',
+    expected_evidence: 'List of Value-Added Courses with Syllabi, Attendance Registers & Internship Completion Logs',
+    evidence_type: 'Value-Added Course & Internship Registers',
+    keywords: ['value-added courses', 'contact hours', 'internships', 'student projects', 'field work'],
+    validation_rules: ['Courses have >=30 contact hours and verified student completion records'],
     scoring_weight: 15,
-    gap_conditions: '30+ hour course syllabi, attendance rosters, and project registers require compilation.',
-    recommendation_template: 'Maintain complete dossiers for 30+ contact hour value-added courses including attendance logs, assessments, and certificates.',
+    gap_conditions: 'Course syllabi, attendance rosters, and project registers require compilation.',
+    recommendation_template: 'Upload >=30-hour course syllabi, signed attendance logs, and student internship completion letters.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: '30+ Hour Value-Added Syllabi, Attendance Rosters, and Project Registers',
-    why_it_matters_default: 'Verifies curriculum enrichment beyond core syllabus with authenticated student participation.',
-    what_to_do_default: 'Maintain student attendance sheets and graded certificates for all value-added courses.',
-    how_to_verify_default: 'Verify course contact hours, attendance rosters, and student project evaluation logs.'
+    framework_version: 'NAAC Autonomous Manual (Criterion 1)',
+    what_is_missing_default: '30+ Hour Value-Added Syllabi, Attendance Rosters & Internship Logs',
+    why_it_matters_default: 'Verifies curriculum enrichment with authenticated student participation.',
+    what_to_do_default: 'Maintain student attendance sheets and graded certificates for value-added courses.',
+    how_to_verify_default: 'Verify contact hours, attendance rosters, and project completion letters.'
+  },
+  {
+    metric_id: '1.3.3',
+    sub_criterion: '1.3',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['field projects', 'internships', 'students undertaking field projects'],
+    checkpoints: [
+      { checkpoint_id: '1.3.3-CP1', name: 'Program-wise Field Projects & Internships Student Participation', expected_artifact: 'Program List, Participating Student Rosters & Internship/Project Completion Letters', keywords: ['field projects', 'internships', 'students undertaking field projects'] }
+    ],
+    title: 'Percentage of Students Undertaking Field Projects / Internships',
+    requirement_description: 'Percentage of students undertaking field projects / internships during the latest completed academic year.',
+    expected_evidence: 'Program-wise Project / Internship Participation Lists, Supervisor Endorsements & Completion Letters',
+    evidence_type: 'Field Project & Internship Records',
+    keywords: ['students undertaking field projects', 'field projects / internships', 'field projects or internships'],
+    validation_rules: ['Participant student lists reconciled against DVV-accepted unique student counts'],
+    scoring_weight: 15,
+    gap_conditions: 'Supporting student project/internship completion certificates and program rosters require upload and DVV reconciliation.',
+    recommendation_template: 'Upload program-wise student rosters, internship completion certificates on company letterheads, and DVV reconciliation tables.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 1)',
+    what_is_missing_default: 'Student Field Project / Internship Participation Rosters & Completion Letters',
+    why_it_matters_default: 'Verifies practical industry/field exposure of students within academic programs.',
+    what_to_do_default: 'Archive internship completion letters and authenticated project lists matching DVV counts.',
+    how_to_verify_default: 'Cross-check unique student participants against university project exam lists.'
   },
 
   // =========================================================================
@@ -852,386 +918,929 @@ export const CRITERION_1_KNOWLEDGE_BASE: CriterionKnowledgeMetric[] = [
   {
     metric_id: '1.4.1',
     sub_criterion: '1.4',
+    criterion: '1',
     manual_type: 'AFFILIATED',
-    title: 'Structured Stakeholder Feedback Collection & Action Taken Report (ATR) on Website',
-    requirement_description: 'Institution obtains feedback on the academic performance and ambience of the institution from various stakeholders, such as Students, Teachers, Employers, Alumni etc. and action taken report on the feedback is made available on institutional website.',
-    expected_evidence: 'Stakeholder Feedback Forms, Consolidated Analytical Reports, Action Taken Report (ATR) Approved by Governing Body, and Public Website URLs',
-    evidence_type: 'Stakeholder Feedback Analysis & ATR',
-    keywords: ['1.4.1', 'feedback on the academic performance and ambience', 'various stakeholders', 'students, teachers, employers, alumni', 'action taken report on the feedback', 'institutional website', 'feedback collected and analysed'],
-    validation_rules: ['Feedback collected across multiple stakeholder groups (Students, Teachers, Employers, Alumni)', 'Action taken report documented and hosted on institutional website'],
-    scoring_weight: 20,
-    gap_conditions: 'Formalize 4-stakeholder feedback collection, obtain Governing Body approval for the consolidated Action Taken Report (ATR), and host on public website.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Implement a closed-loop multi-stakeholder feedback mechanism across Students, Teachers, Employers, and Alumni adhering to NAAC Option A guidelines.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Administer structured feedback questionnaires annually, analyze feedback systematically through IQAC, and submit Action Taken Reports (ATRs) to Governing Body.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain filled feedback questionnaires from all 4 cohorts, minutes of Governing Body approval meetings, and departmental action logs.\n• DVV & PEER-TEAM DEFENSE: Ensure that the institutional website hosts permanent, publicly accessible Action Taken Reports and feedback analysis summaries without intranet barriers.',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['structured feedback received', 'design and review of syllabus', 'stakeholders', 'students', 'teachers', 'employers', 'alumni'],
+    checkpoints: [
+      { checkpoint_id: '1.4.1-CP1', name: 'Structured Stakeholder Feedback Forms for Syllabus Design & Review', expected_artifact: 'Sample Filled Feedback Forms Across Stakeholders (Students, Teachers, Employers, Alumni, Parents) & Analysis', keywords: ['structured feedback received', 'design and review of syllabus', 'employers', 'alumni', 'parents'] }
+    ],
+    title: 'Structured Feedback Received from Stakeholders for Design & Review of Syllabus',
+    requirement_description: 'Structured feedback received from 1) Students, 2) Teachers, 3) Employers, 4) Alumni and 5) Parents for design and review of syllabus (Semester wise / Year wise).',
+    expected_evidence: 'Structured Stakeholder Feedback Forms (Sample Filled), Consolidated Summary Sheets & Website URLs',
+    evidence_type: 'Stakeholder Syllabus Feedback Forms',
+    keywords: ['structured feedback received', 'design and review of syllabus', 'students', 'teachers', 'employers', 'alumni', 'parents'],
+    validation_rules: ['Feedback instruments and sample responses verified across selected stakeholder groups'],
+    scoring_weight: 10,
+    gap_conditions: 'Filled sample stakeholder feedback forms and tabulated summaries require upload for verification.',
+    recommendation_template: 'Upload sample filled feedback questionnaires from Students, Teachers, Employers, Alumni, and Parents along with consolidated summaries.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Governing Body Approved Action Taken Report (ATR) with Active Website Hyperlink for Public Disclosure',
-    why_it_matters_default: 'Metric 1.4.1 ensures continuous institutional quality enhancement driven by stakeholder responsiveness.',
-    what_to_do_default: 'Host the approved ATR on the institutional website and communicate findings to faculty and university authorities.',
-    how_to_verify_default: 'Verify live public URL on college website, Governing Body minutes ratifying ATR, and stakeholder sample forms.'
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 1)',
+    what_is_missing_default: 'Filled Stakeholder Feedback Sample Forms & Tabulated Summaries',
+    why_it_matters_default: 'Demonstrates structured multi-stakeholder inputs into curriculum review.',
+    what_to_do_default: 'Collect and upload filled stakeholder feedback samples and public website links.',
+    how_to_verify_default: 'Inspect sample forms and response tallies for each claimed stakeholder cohort.'
   },
   {
     metric_id: '1.4.1',
     sub_criterion: '1.4',
-    manual_type: 'AUTONOMOUS',
-    title: 'Structured 4-Stakeholder Feedback Collection (Students, Teachers, Employers, Alumni)',
-    requirement_description: 'Structured feedback for design and review of syllabus is obtained from 1) Students, 2) Teachers, 3) Employers, and 4) Alumni.',
-    expected_evidence: 'Structured Feedback Questionnaires, Consolidated Stakeholder Feedback Analysis Reports, and Departmental Summaries',
-    evidence_type: 'Stakeholder Feedback Forms & Analytics',
-    keywords: ['1.4.1', 'stakeholder feedback', 'student feedback', 'faculty feedback', 'teacher feedback', 'employer feedback', 'alumni feedback'],
-    validation_rules: ['All 4 stakeholder groups documented with explicit sample sizes and response percentages', 'Consolidated analytical charts present'],
-    scoring_weight: 10,
-    gap_conditions: 'Feedback analysis reports across all 4 stakeholder groups require compilation.',
-    recommendation_template: 'Maintain structured feedback forms and consolidated analytics for Students, Teachers, Employers, and Alumni.',
+    criterion: '1',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_REVISED_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['academic performance and ambience', 'feedback', 'action taken report', 'institutional website'],
+    checkpoints: [
+      { checkpoint_id: '1.4.1-CP1', name: 'Structured Stakeholder Feedback Collection & ATR Public Disclosure', expected_artifact: 'Filled Stakeholder Feedback Forms, Analytical Report, Approved ATR & Website Link', keywords: ['feedback on the academic performance', 'action taken report', 'institutional website', 'stakeholders'] }
+    ],
+    title: 'Structured Stakeholder Feedback Collection & Action Taken Report (ATR) Hosted on Website',
+    requirement_description: 'Institution obtains feedback on the academic performance and ambience of the institution from various stakeholders (Students, Teachers, Employers, Alumni) and action taken report on the feedback is made available on institutional website.',
+    expected_evidence: 'Stakeholder Feedback Forms, Analytical Reports, Approved ATR & Public Website URLs',
+    evidence_type: 'Stakeholder Feedback Analysis & ATR',
+    keywords: ['feedback on the academic performance and ambience', 'various stakeholders', 'action taken report', 'institutional website'],
+    validation_rules: ['Feedback collected across stakeholder groups and ATR hosted on public website'],
+    scoring_weight: 20,
+    gap_conditions: 'Filled feedback samples, Governing Body/IQAC approved ATR, and live website URL proof require verification.',
+    recommendation_template: 'Upload stakeholder feedback analysis reports, approved ATR minutes, and live public website URL screenshots.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Consolidated 4-Stakeholder Feedback Analysis Reports (Students, Teachers, Employers, Alumni)',
-    why_it_matters_default: 'Mandates comprehensive feedback across all 4 designated stakeholder groups.',
+    framework_version: 'NAAC Revised Affiliated UG/PG Manual (Criterion 1)',
+    what_is_missing_default: 'Approved Action Taken Report (ATR) & Live Website Hosting Proof',
+    why_it_matters_default: 'Ensures closed-loop academic quality enhancement from stakeholder feedback.',
+    what_to_do_default: 'Host the approved ATR on the public college website and archive stakeholder sample forms.',
+    how_to_verify_default: 'Verify live website URL, ATR signatures, and sample feedback questionnaires.'
+  },
+  {
+    metric_id: '1.4.1',
+    sub_criterion: '1.4',
+    criterion: '1',
+    manual_type: 'AUTONOMOUS',
+    manual_families: ['AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['stakeholder feedback', 'design and review of syllabus', 'students', 'teachers', 'employers', 'alumni'],
+    checkpoints: [
+      { checkpoint_id: '1.4.1-CP1', name: 'Structured 4-Stakeholder Feedback Collection & Analytics', expected_artifact: 'Questionnaires & Consolidated Stakeholder Feedback Reports', keywords: ['stakeholder feedback', 'student feedback', 'employer feedback', 'alumni feedback'] }
+    ],
+    title: 'Structured 4-Stakeholder Feedback Collection (Students, Teachers, Employers, Alumni)',
+    requirement_description: 'Structured feedback for design and review of syllabus is obtained from Students, Teachers, Employers, and Alumni.',
+    expected_evidence: 'Structured Feedback Questionnaires & Consolidated Analysis Reports',
+    evidence_type: 'Stakeholder Feedback Forms & Analytics',
+    keywords: ['stakeholder feedback', 'student feedback', 'teacher feedback', 'employer feedback', 'alumni feedback'],
+    validation_rules: ['All 4 stakeholder groups documented with sample forms and analytics'],
+    scoring_weight: 10,
+    gap_conditions: 'Feedback analysis reports across all 4 stakeholder groups require upload.',
+    recommendation_template: 'Upload structured feedback questionnaires and consolidated analytics for all 4 stakeholder groups.',
+    mandatory: true,
+    framework_version: 'NAAC Autonomous Manual (Criterion 1)',
+    what_is_missing_default: 'Consolidated 4-Stakeholder Feedback Analysis Reports',
+    why_it_matters_default: 'Mandates comprehensive feedback across all 4 designated cohorts.',
     what_to_do_default: 'Conduct structured annual feedback across all 4 stakeholder cohorts.',
-    how_to_verify_default: 'Verify sample filled feedback forms and consolidated department analytics.'
+    how_to_verify_default: 'Verify sample filled feedback forms and department analytics.'
   },
   {
     metric_id: '1.4.2',
     sub_criterion: '1.4',
-    manual_type: 'AUTONOMOUS',
-    title: 'Feedback Process & Action Taken Report (ATR) Hosted on Institutional Website',
-    requirement_description: 'Feedback process of the Institution: Action Taken Report (ATR) on feedback is analyzed, approved by Academic Council/BOS, and hosted on the institutional website.',
-    expected_evidence: 'Official Signed Action Taken Report (ATR) by Principal/IQAC, BoS Minute Endorsements, and Public Institutional Website URL Proof',
-    evidence_type: 'Official Signed ATR',
-    keywords: ['1.4.2', 'action taken report', 'atr', 'feedback action', 'website url', 'public disclosure', 'hosted on website', 'iqac atr'],
-    validation_rules: ['ATR signed by Principal and IQAC Coordinator', 'Shows active public URL on institutional website', 'Connects feedback points to curriculum action items'],
+    criterion: '1',
+    manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['feedback processes of the institution', 'feedback collected', 'action taken', 'website', 'feedback process'],
+    checkpoints: [
+      { checkpoint_id: '1.4.2-CP1', name: 'Feedback Process, Action Taken Report & Website Publication', expected_artifact: 'Signed Action Taken Report (ATR), Analysis Reports & Active Institutional Website URL', keywords: ['feedback processes of the institution', 'feedback collected, analysed and action taken', 'action taken report', 'website'] }
+    ],
+    title: 'Feedback Processes & Action Taken Report (ATR) Available on Institutional Website',
+    requirement_description: 'Feedback processes of the institution: Feedback collected, analysed, action taken and feedback available on institutional website.',
+    expected_evidence: 'Signed Stakeholder Feedback Analysis, Action Taken Report (ATR) & Institutional Website URL',
+    evidence_type: 'Feedback Process & Public Website ATR',
+    keywords: ['feedback processes of the institution', 'feedback collected', 'analysed', 'action taken', 'website'],
+    validation_rules: ['Closed-loop feedback analysis and ATR hosted publicly on institutional website'],
     scoring_weight: 10,
-    gap_conditions: 'Official signed ATR or active institutional website URL proof require confirmation.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Host Governing Body approved stakeholder Action Taken Reports (ATRs) on the public institutional website without access barriers.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Standardize web publication workflows so that post-feedback ATRs are uploaded to a dedicated permanent URL within 30 days of approval.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Retain signed Governing Body minutes ratifying the ATR, website timestamp proof, and screenshot archives of public feedback pages.\n• DVV & PEER-TEAM DEFENSE: Validate that institutional website URLs remain active, responsive, and publicly accessible during NAAC DVV web validation and peer inspection.',
+    gap_conditions: 'Signed Action Taken Report (ATR), feedback analysis, and live institutional website URL require upload.',
+    recommendation_template: 'Upload approved Action Taken Reports (ATRs), analysis summaries, and verifiable institutional website URL proofs.',
     mandatory: true,
-    framework_version: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)',
-    what_is_missing_default: 'Official Signed Action Taken Report (ATR) with Public Institutional Website Hosting Proof',
-    why_it_matters_default: 'Requires public institutional disclosure of feedback outcomes and official governance approval.',
-    what_to_do_default: 'Host approved ATR on institutional website with dedicated public hyperlink.',
-    how_to_verify_default: 'Verify public URL, BoS minute endorsements, and Principal/IQAC signatures.'
+    framework_version: 'NAAC Pre-2020 Affiliated / Autonomous Manual (Criterion 1)',
+    what_is_missing_default: 'Signed Action Taken Report (ATR) & Live Website Hosting Link',
+    why_it_matters_default: 'Verifies transparent closure and public disclosure of stakeholder feedback actions.',
+    what_to_do_default: 'Publish feedback analysis and ATR on a permanent institutional website link and upload proof.',
+    how_to_verify_default: 'Verify public URL, Governing Body/IQAC approval signatures, and ATR documents.'
   }
 ];
 
 export const CRITERION_2_KNOWLEDGE_BASE: CriterionKnowledgeMetric[] = [
   // =========================================================================
-  // 2.1 Student Enrollment and Profile (40 Marks)
+  // 2.1 Student Enrollment and Profile
   // =========================================================================
   {
     metric_id: '2.1.1',
     sub_criterion: '2.1',
     criterion: '2',
-    manual_type: 'BOTH',
-    title: 'Enrolment Percentage (Admissions vs Sanctioned Intake)',
-    requirement_description: 'Enrolment percentage (Number of students admitted against sanctioned seats during the last five years).',
-    expected_evidence: 'AICTE / Affiliating University Sanction Letters, State Admission Authority Allotment Slips, and Audited First-Year Admission Ledgers',
-    evidence_type: 'Sanction Letters & Admission Registers',
-    keywords: ['2.1.1', 'enrolment percentage', 'sanctioned seats', 'students admitted', 'sanctioned intake', 'demand ratio'],
-    validation_rules: ['Sanctioned seat matrix matches official university/AICTE orders', 'Admitted student numbers verified against first-year enrollment registers'],
-    scoring_weight: 20,
-    gap_conditions: 'Reconcile year-wise enrolled student counts directly against Extended Profile 2.1.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Maintain institutional enrolment rate above 85% against statutory sanctioned intake across all undergraduate and postgraduate programmes.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Formulate structured counseling and outreach drives to fill 100% of sanctioned seats within the regulatory admission cutoff dates.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Compile official AICTE/University sanctioned intake approval letters, State Admission Authority allotment lists, and audited first-year admission registers.\n• DVV & PEER-TEAM DEFENSE: Reconcile year-wise enrolled student counts directly against Extended Profile 2.1 to prevent DVV data mismatches.',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['other states and countries', 'students from other states', 'students coming from other states'],
+    mismatch_concepts: ['seats filled against seats reserved', 'enrolment percentage'],
+    checkpoints: [
+      { checkpoint_id: '2.1.1-CP1', name: 'Other State & Foreign Student Enrolment Lists & Proofs', expected_artifact: 'Year-wise List of Students from Other States/Countries with Domicile/Admission Proofs', keywords: ['other states and countries', 'other states', 'students from other states'] }
+    ],
+    title: 'Average Percentage of Students from Other States and Countries (Last 5 Years)',
+    requirement_description: 'Average percentage of students from other States and Countries during the last five years.',
+    expected_evidence: 'Year-wise Lists of Students from Other States & Countries, Domicile Proofs & Institutional Admission Registers',
+    evidence_type: 'Other-State & International Enrolment Lists',
+    keywords: ['students from other states and countries', 'other states and countries', 'other states'],
+    validation_rules: ['Student lists verified with domicile state / country codes against total admitted strength'],
+    scoring_weight: 10,
+    gap_conditions: 'Certified lists of out-of-state / international students with domicile proofs require upload for verification.',
+    recommendation_template: 'Upload the certified year-wise list of students from other states and countries with state/domicile verification records.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Official Sanction Letters & Verified State Admission Authority Allotment Registers',
-    why_it_matters_default: 'Validates institutional demand ratio and regulatory compliance with authorized student capacities.',
-    what_to_do_default: 'Maintain certified copies of annual intake sanction orders and state counseling admission rosters.',
-    how_to_verify_default: 'Cross-check year-wise admitted counts against Extended Profile 2.1 and regulatory approvals.'
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Year-wise List of Students from Other States/Countries with Domicile Verification',
+    why_it_matters_default: 'Reflects regional and national diversity of the student cohort.',
+    what_to_do_default: 'Maintain certified lists of out-of-state and international students from admission registers.',
+    how_to_verify_default: 'Check admission forms and domicile records for reported out-of-state student numbers.'
+  },
+  {
+    metric_id: '2.1.1',
+    sub_criterion: '2.1',
+    criterion: '2',
+    manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['enrolment percentage', 'sanctioned seats', 'students admitted'],
+    mismatch_concepts: ['other states and countries'],
+    checkpoints: [
+      { checkpoint_id: '2.1.1-CP1', name: 'Sanctioned Intake & First-Year Admission Registers', expected_artifact: 'AICTE/University Sanction Letters & Admitted Student Registers', keywords: ['sanctioned seats', 'sanctioned intake', 'enrolment percentage', 'students admitted'] }
+    ],
+    title: 'Enrolment Percentage (Students Admitted vs Sanctioned Intake)',
+    requirement_description: 'Enrolment percentage (Number of students admitted against sanctioned seats during the last five years).',
+    expected_evidence: 'AICTE / Affiliating University Sanction Letters, Admission Allotment Slips, and Audited First-Year Admission Ledgers',
+    evidence_type: 'Sanction Letters & Admission Registers',
+    keywords: ['enrolment percentage', 'sanctioned seats', 'students admitted', 'sanctioned intake'],
+    validation_rules: ['Sanctioned seat matrix matches university/AICTE orders and admitted student rolls'],
+    scoring_weight: 20,
+    gap_conditions: 'Official sanction letters and verified first-year admission registers require attachment.',
+    recommendation_template: 'Upload AICTE/University intake sanction orders alongside audited first-year student admission registers.',
+    mandatory: true,
+    framework_version: 'NAAC Revised / Autonomous Manual (Criterion 2)',
+    what_is_missing_default: 'Official Sanction Letters & Verified Admission Allotment Registers',
+    why_it_matters_default: 'Validates institutional demand ratio against approved intake.',
+    what_to_do_default: 'Maintain certified annual intake sanction orders and admission rosters.',
+    how_to_verify_default: 'Reconcile admitted student counts against sanctioned intake orders and Extended Profile 2.1.'
+  },
+  {
+    metric_id: '2.1.2',
+    sub_criterion: '2.1',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['average enrollment percentage', 'average enrolment percentage', 'admitted year-wise', 'sanctioned seats'],
+    mismatch_concepts: ['seats filled against seats reserved', 'sc, st, obc'],
+    checkpoints: [
+      { checkpoint_id: '2.1.2-CP1', name: 'Five-Year Average Enrolment vs Sanctioned Seats', expected_artifact: 'University-Approved Intake Sanction Letters, Admission Approval Lists & Year-wise Enrollment Matrix', keywords: ['average enrollment percentage', 'students admitted year-wise', 'sanctioned seats year-wise'] }
+    ],
+    title: 'Average Enrolment Percentage (Average of Last Five Years)',
+    requirement_description: 'Average Enrollment percentage (Average of last five years): Number of students admitted year-wise vs number of sanctioned seats year-wise.',
+    expected_evidence: 'AICTE / University Sanctioned Intake Orders, Year-wise Admission Lists & DVV-Reconciled Enrollment Matrix',
+    evidence_type: 'Sanctioned Intake & Enrolment Ledgers',
+    keywords: ['average enrollment percentage', 'number of students admitted year-wise', 'sanctioned seats year-wise'],
+    validation_rules: ['Admitted and sanctioned seat counts reconciled across 5 academic years'],
+    scoring_weight: 15,
+    gap_conditions: 'University/AICTE sanctioned seat orders and admitted student approval lists require upload.',
+    recommendation_template: 'Upload AICTE/University intake approval orders and first-year admission registers reconciling year-wise enrolment.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'AICTE / University Intake Approval Orders & Year-wise Admission Lists',
+    why_it_matters_default: 'Measures institutional seat utilization against statutory intake over five years.',
+    what_to_do_default: 'Compile approved admission lists certified by university/state admission authority.',
+    how_to_verify_default: 'Verify admitted vs sanctioned counts year-wise against Extended Profile 2.1.'
   },
   {
     metric_id: '2.1.2',
     sub_criterion: '2.1',
     criterion: '2',
     manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['seats filled against seats reserved', 'reservation policy', 'sc, st, obc'],
+    mismatch_concepts: ['average enrollment percentage'],
+    checkpoints: [
+      { checkpoint_id: '2.1.2-CP1', name: 'Reserved Category Seats Filled Against Reservation Policy', expected_artifact: 'Government Reservation Policy Order & Certified Category-wise Admission Roster', keywords: ['seats filled against seats reserved', 'reservation policy', 'reserved categories'] }
+    ],
     title: 'Percentage of Seats Filled Against Reserved Categories',
-    requirement_description: 'Percentage of seats filled against seats reserved for various categories (SC, ST, OBC, Divyangjan, etc. as per applicable reservation policy) during the last five years.',
-    expected_evidence: 'State Government Reservation Policy Notifications, Reserved Category Admission Rosters, and Validated Caste/Community Certificates',
+    requirement_description: 'Percentage of seats filled against seats reserved for various categories (SC, ST, OBC, Divyangjan, etc.) during the last five years.',
+    expected_evidence: 'State Government Reservation Policy Notifications, Reserved Category Admission Rosters & Validated Category Certificates',
     evidence_type: 'Reservation Policy & Category Rosters',
-    keywords: ['2.1.2', 'seats filled against seats reserved', 'reservation policy', 'sc, st, obc', 'divyangjan', 'reserved categories'],
-    validation_rules: ['State reservation quota percentages accurately applied to sanctioned intake', 'Admitted candidates substantiated with valid caste/category certificates'],
+    keywords: ['seats filled against seats reserved', 'reservation policy', 'sc, st, obc', 'reserved categories'],
+    validation_rules: ['Reservation quota percentages applied and category admissions backed by certificates'],
     scoring_weight: 20,
-    gap_conditions: 'Compile certified category-wise admission rosters signed by the Institutional Liaison Officer.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Strictly enforce state government statutory reservation norms (SC/ST/OBC/EWS/Divyangjan) across all admitted student batches.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Conduct pre-admission counseling and financial aid guidance for socio-economically disadvantaged cohorts to ensure quota fulfillment.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Archive state government reservation gazette notifications, central admission counseling allotment slips, and verified category certificates.\n• DVV & PEER-TEAM DEFENSE: Maintain year-by-year category reservation compliance tables endorsed by the institutional SC/ST Liaison Officer for DVV audit.',
+    gap_conditions: 'Category-wise admission rosters signed by Admission/Liaison Officer and quota notifications require upload.',
+    recommendation_template: 'Upload state reservation policy notifications alongside certified category-wise admission rosters.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'State Government Reservation Policy Gazette & Certified Category Admission Rosters',
-    why_it_matters_default: 'Demonstrates social inclusion and compliance with constitutional/statutory reservation mandates.',
-    what_to_do_default: 'Maintain annual reservation quota allotment registers countersigned by Liaison Officer.',
-    how_to_verify_default: 'Verify category certificate authenticity and reconcile counts with state quota percentages.'
+    framework_version: 'NAAC Revised / Autonomous Manual (Criterion 2)',
+    what_is_missing_default: 'State Reservation Policy Gazette & Certified Category Admission Rosters',
+    why_it_matters_default: 'Demonstrates social inclusion and compliance with statutory reservation norms.',
+    what_to_do_default: 'Maintain annual reservation quota allotment registers certified by the Principal/Liaison Officer.',
+    how_to_verify_default: 'Verify category allotment counts against state reservation quotas.'
+  },
+  {
+    metric_id: '2.1.3',
+    sub_criterion: '2.1',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['seats filled against seats reserved', 'reserved for various categories', 'reservation policy'],
+    checkpoints: [
+      { checkpoint_id: '2.1.3-CP1', name: 'Reserved Category Admissions & Statutory Reservation Compliance', expected_artifact: 'Final Admission Lists Showing Reserved Category Students & State Reservation Government Orders', keywords: ['seats filled against seats reserved', 'various categories', 'reserved categories'] }
+    ],
+    title: 'Average Percentage of Seats Filled Against Reserved Categories (SC/ST/OBC/Divyangjan)',
+    requirement_description: 'Average percentage of seats filled against seats reserved for various categories as per applicable reservation policy during the last five years.',
+    expected_evidence: 'State Reservation Government Orders & Certified Year-wise Reserved Category Student Admission Lists',
+    evidence_type: 'Reservation Policy & Category Rosters',
+    keywords: ['seats filled against seats reserved', 'reserved categories', 'reservation policy'],
+    validation_rules: ['Admitted category counts reconciled against applicable state reservation quotas'],
+    scoring_weight: 15,
+    gap_conditions: 'Certified reserved-category admission lists and applicable state government reservation orders require upload.',
+    recommendation_template: 'Upload certified category-wise admission lists (SC/ST/OBC/Divyangjan) along with state reservation orders.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Certified Reserved-Category Admission Lists & State Reservation Orders',
+    why_it_matters_default: 'Verifies equitable access and statutory compliance with constitutional reservation norms.',
+    what_to_do_default: 'Compile official year-wise category admission lists countersigned by Admission Authority/Principal.',
+    how_to_verify_default: 'Audit reserved seats allotted vs seats earmarked across five years.'
   },
 
   // =========================================================================
-  // 2.2 Catering to Student Diversity (40 Marks)
+  // 2.2 Catering to Student Diversity
   // =========================================================================
   {
     metric_id: '2.2.1',
     sub_criterion: '2.2',
     criterion: '2',
     manual_type: 'BOTH',
-    title: 'Assessment of Student Learning Levels & Differential Learning Programs',
-    requirement_description: 'The institution assesses the learning levels of the students and organises special Programmes for advanced learners and slow learners.',
-    expected_evidence: 'Diagnostic Assessment Rubrics, Remedial Timetables & Attendance Sheets, Advanced Learner Honors Projects, Hackathons & GATE Coaching Logs',
-    evidence_type: 'Learner Identification & Special Program Records',
-    keywords: ['2.2.1', 'assesses the learning levels', 'advanced learners and slow learners', 'remedial classes', 'special programmes', 'diagnostic assessment'],
-    validation_rules: ['Transparent mechanism for identifying slow and advanced learners within 3-4 weeks of admission', 'Documented outcome enhancement tracking following remedial interventions'],
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QlM',
+    semantic_concepts: ['learning levels', 'advanced learners', 'slow learners'],
+    checkpoints: [
+      { checkpoint_id: '2.2.1-CP1', name: 'Assessment of Student Learning Levels & Special Programs', expected_artifact: 'Diagnostic Criteria, Remedial Schedules, Attendance Logs & Advanced Learner Activity Records', keywords: ['learning levels', 'advanced learners', 'slow learners', 'remedial'] }
+    ],
+    title: 'Assessment of Student Learning Levels & Special Programs for Advanced and Slow Learners',
+    requirement_description: 'The institution assesses the learning levels of the students, after admission and organises special programs for advanced learners and slow learners.',
+    expected_evidence: 'Assessment Criteria, Remedial Timetables & Attendance Sheets, Advanced Learner Projects & Outcome Reports',
+    evidence_type: 'Learner Diversity Program Records',
+    keywords: ['assesses the learning levels', 'advanced learners', 'slow learners', 'remedial', 'special programs'],
+    validation_rules: ['Structured diagnostic identification and separate interventions for slow and advanced learners'],
     scoring_weight: 20,
-    gap_conditions: 'Consolidate remedial coaching attendance registers and advanced learner achievement portfolios.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Implement a formalized diagnostic assessment protocol within 3 weeks of semester commencement to categorize slow and advanced learners.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Schedule dedicated weekly remedial classes for slow learners and provide research mentoring, patent guidance, and GATE coaching for advanced cohorts.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Retain diagnostic evaluation mark sheets, remedial class timetables, attendance registers, and before-and-after academic improvement tracking records.\n• DVV & PEER-TEAM DEFENSE: Present documented evidence of grade improvements in university examinations following remedial interventions during the peer-team visit.',
+    gap_conditions: 'Remedial class attendance sheets, diagnostic classification records, and advanced-learner program logs require upload.',
+    recommendation_template: 'Upload documented criteria identifying slow/advanced learners alongside remedial attendance logs and advanced-learner outcome summaries.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Diagnostic Assessment Rubrics & Documented Remedial Outcome Enhancement Reports',
-    why_it_matters_default: 'Verifies personalized academic support catering to diverse student capabilities.',
-    what_to_do_default: 'Administer diagnostic entry tests and maintain dedicated remedial and honors coaching registers.',
-    how_to_verify_default: 'Review remedial attendance logs, tutorial sheets, and pass improvement statistics.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Diagnostic Learner Classification Records, Remedial Attendance & Advanced Learner Logs',
+    why_it_matters_default: 'Verifies personalized academic support for diverse student capabilities.',
+    what_to_do_default: 'Attach diagnostic rubrics, remedial timetables, attendance logs, and outcome improvement records.',
+    how_to_verify_default: 'Review remedial schedules, student lists, and university performance improvements.'
   },
   {
     metric_id: '2.2.2',
     sub_criterion: '2.2',
     criterion: '2',
     manual_type: 'BOTH',
-    title: 'Student - Full Time Teacher Ratio',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['student - full time teacher ratio', 'full time teacher ratio', 'student teacher ratio'],
+    checkpoints: [
+      { checkpoint_id: '2.2.2-CP1', name: 'Student - Full-Time Teacher Ratio & Certified Faculty/Student Rolls', expected_artifact: 'Certified Student Enrolment & Full-Time Teacher Count Records', keywords: ['full time teacher ratio', 'student - full time teacher'] }
+    ],
+    title: 'Student - Full-Time Teacher Ratio',
     requirement_description: 'Student - Full time teacher ratio (Data for the latest completed academic year).',
-    expected_evidence: 'Headcount-Reconciled Student Rolls, Certified Full-Time Faculty Rolls, and Mentor-Mentee Allocation Registers',
+    expected_evidence: 'Headcount-Reconciled Student Enrolment & Certified Full-Time Teacher Muster Rolls',
     evidence_type: 'Student-Teacher Ratio Worksheets',
-    keywords: ['2.2.2', 'student - full time teacher ratio', 'student teacher ratio', 'mentor mentee', 'faculty student ratio'],
-    validation_rules: ['Student count matches Extended Profile 1.1', 'Full-time teacher count matches Extended Profile 2.2 and excludes adjunct/visiting staff'],
+    keywords: ['student - full time teacher ratio', 'full time teacher ratio'],
+    validation_rules: ['Student and full-time teacher counts match Extended Profile records'],
     scoring_weight: 20,
-    gap_conditions: 'Reconcile full-time faculty roster against payroll registers and official sanction orders.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Maintain a student-to-full-time teacher ratio of 15:1 or better for professional/engineering programs (20:1 for general UG/PG).\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Implement a formalized mentor-mentee allocation mechanism with bi-weekly counseling logs and academic progress monitoring.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Compile certified student enrolment registers, full-time faculty appointment muster rolls, and mentor-mentee allocation circulars.\n• DVV & PEER-TEAM DEFENSE: Reconcile student and teacher headcounts exactly against Extended Profile 1.1 and 2.1 to ensure zero variance during automated DVV audit.',
+    gap_conditions: 'Certified faculty and student headcount records reconciling the reported ratio require verification.',
+    recommendation_template: 'Ensure student and full-time faculty counts match Extended Profile records and attach certified faculty muster rolls.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Certified Faculty-Student Master Ratio Calculations & Mentor-Mentee Allocation Registers',
-    why_it_matters_default: 'Statutory indicator of instructional quality, mentoring bandwidth, and academic attention.',
-    what_to_do_default: 'Maintain certified full-time faculty rosters and structured mentor-mentee records.',
-    how_to_verify_default: 'Reconcile student headcount from admission rolls with faculty payroll and appointment orders.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Certified Full-Time Faculty & Student Enrolment Headcount Verification',
+    why_it_matters_default: 'Key indicator of instructional capacity and faculty availability.',
+    what_to_do_default: 'Upload certified full-time faculty list and student enrolment roll for the latest academic year.',
+    how_to_verify_default: 'Divide total enrolled students by verified full-time teachers.'
+  },
+  {
+    metric_id: '2.2.3',
+    sub_criterion: '2.2',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['differently abled students', 'divyangjan', 'on rolls'],
+    checkpoints: [
+      { checkpoint_id: '2.2.3-CP1', name: 'Differently Abled (Divyangjan) Student Enrolment Records', expected_artifact: 'Institutional Divyangjan Registry & UDL/Disability Support Facility Documentation', keywords: ['differently abled', 'divyangjan'] }
+    ],
+    title: 'Percentage of Differently Abled Students (Divyangjan) on Rolls',
+    requirement_description: 'Percentage of differently abled students (Divyangjan) on rolls during the latest completed academic year.',
+    expected_evidence: 'Certified Divyangjan Student List, Disability Certificates / Nil Return Declaration & Inclusive Support Policy',
+    evidence_type: 'Divyangjan Enrolment & Support Records',
+    keywords: ['differently abled students', 'divyangjan', 'on rolls'],
+    validation_rules: ['Zero/positive enrollment substantiated with institutional admission certification'],
+    scoring_weight: 5,
+    gap_conditions: 'SSR reports zero or unverified Divyangjan enrolment; institutional certification/declaration or medical proof is required.',
+    recommendation_template: 'Upload Principal-certified enrolment verification (or Nil declaration if zero enrolled) and document campus accessibility facilities.',
+    mandatory: false,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Principal-Certified Divyangjan Enrolment Verification / Accessibility Support Proof',
+    why_it_matters_default: 'Assesses inclusive enrolment and support provisions for differently abled learners.',
+    what_to_do_default: 'Verify admission register counts for Divyangjan learners and attach Principal certification.',
+    how_to_verify_default: 'Cross-check admission registry and official disability certificates if count > 0.'
   },
 
   // =========================================================================
-  // 2.3 Teaching-Learning Process (45 Marks)
+  // 2.3 Teaching-Learning Process
   // =========================================================================
   {
     metric_id: '2.3.1',
     sub_criterion: '2.3',
     criterion: '2',
     manual_type: 'BOTH',
-    title: 'Student Centric Methods (Experiential, Participative & Problem-Solving Methodologies)',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QlM',
+    semantic_concepts: ['student centric methods', 'experiential learning', 'participative learning', 'problem solving'],
+    checkpoints: [
+      { checkpoint_id: '2.3.1-CP1', name: 'Experiential, Participative & Problem-Solving Learning Methods', expected_artifact: 'Departmental Pedagogy Dossiers, Lab Manuals, Project Rubrics & Case Study Records', keywords: ['student centric methods', 'experiential learning', 'participative learning', 'problem solving'] }
+    ],
+    title: 'Student-Centric Methods (Experiential, Participative & Problem-Solving Methodologies)',
     requirement_description: 'Student centric methods, such as experiential learning, participative learning and problem solving methodologies are used for enhancing learning experiences.',
-    expected_evidence: 'Laboratory Manuals, Field Visit Reports, Simulation Software Portfolios, Mini-Project Evaluation Sheets, and Case Study Discussion Logs',
+    expected_evidence: 'Course Files, Lab Manuals, Industrial Visit Reports, Mini-Project Evaluation Sheets & Activity Logs',
     evidence_type: 'Student-Centric Pedagogy Portfolios',
-    keywords: ['2.3.1', 'student centric methods', 'experiential learning', 'participative learning', 'problem solving methodologies', 'case studies', 'simulations'],
-    validation_rules: ['Evidence of innovative teaching methodologies beyond conventional chalk-and-talk lecturing', 'Documented student participation in hands-on workshops and practical problem solving'],
-    scoring_weight: 25,
-    gap_conditions: 'Compile comprehensive departmental portfolios of experiential and participative learning initiatives.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Institutionalize student-centric pedagogical practices including experiential learning, participative discussions, and problem-solving methodologies.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Incorporate mandatory simulation lab exercises, industry case studies, design-thinking challenges, and mini-projects into every course file.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain course files with student-centric activity rubrics, geo-tagged field visit photos, simulation lab outputs, and student peer-discussion logs.\n• DVV & PEER-TEAM DEFENSE: Present interactive classroom video logs, project exhibition records, and student feedback on participatory learning to the NAAC peer team.',
+    keywords: ['student centric methods', 'experiential learning', 'participative learning', 'problem solving'],
+    validation_rules: ['Documented departmental implementation across experiential, participative, and problem-solving activities'],
+    scoring_weight: 20,
+    gap_conditions: 'Supporting course files, lab manuals, and industrial visit/project logs require attachment.',
+    recommendation_template: 'Upload sample departmental portfolios showing lab exercises, design-thinking/mini-project rubrics, and industrial visit reports.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Departmental Student-Centric Pedagogy Portfolios with Course File Integration',
-    why_it_matters_default: 'Core qualitative assessment of modern instructional quality and outcome-based delivery.',
-    what_to_do_default: 'Document hands-on lab experiments, field trips, simulation modules, and design challenges in course files.',
-    how_to_verify_default: 'Examine lesson plans, project rubrics, simulation records, and student work samples.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Course Files, Lab/Project Evaluation Rubrics & Field Visit Reports',
+    why_it_matters_default: 'Core qualitative evaluation of active, outcome-oriented teaching methodologies.',
+    what_to_do_default: 'Compile sample student-centric activity reports and project evaluation sheets from all departments.',
+    how_to_verify_default: 'Examine lesson plans, project reports, and workshop attendance records.'
   },
   {
     metric_id: '2.3.2',
     sub_criterion: '2.3',
     criterion: '2',
     manual_type: 'BOTH',
-    title: 'Teachers Use ICT Enabled Tools Including Online Resources for Effective Teaching',
-    requirement_description: 'Teachers use ICT enabled tools including online resources for effective teaching and learning process.',
-    expected_evidence: 'Geo-Tagged Photos of Smart Classrooms/LMS, Faculty NPTEL/Swayam Portals, Video Lecture Repositories, and E-Learning Platform Usage Logs',
-    evidence_type: 'ICT Infrastructure & E-Content Portfolios',
-    keywords: ['2.3.2', 'teachers use ict enabled tools', 'online resources', 'effective teaching', 'lms', 'google classroom', 'moodle', 'smart classrooms'],
-    validation_rules: ['100% full-time faculty utilize institutional LMS or digital teaching platforms', 'Documented institutional e-learning repositories and smart classroom infrastructure'],
-    scoring_weight: 20,
-    gap_conditions: 'Maintain departmental master catalogs of faculty-developed digital courseware and LMS analytics.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Equip 100% of teaching classrooms with ICT facilities (projectors/smart boards, high-speed Wi-Fi) and institutional LMS access.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Mandate that all faculty upload courseware, assignments, and video lecture references onto the institutional LMS (Moodle/Google Classroom).\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain geo-tagged photographs of all ICT-enabled classrooms, LMS course landing pages, server access analytics, and faculty e-content links.\n• DVV & PEER-TEAM DEFENSE: Provide direct access credentials or live walkthroughs of the institutional LMS showing active student engagement during on-site peer audit.',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['teachers using ict', 'teachers use ict enabled tools', 'learning management systems', 'lms'],
+    checkpoints: [
+      { checkpoint_id: '2.3.2-CP1', name: 'Faculty ICT & LMS Adoption Records', expected_artifact: 'Certified List of Teachers Using ICT/LMS & Active Platform Screenshots/URLs', keywords: ['teachers using ict', 'ict enabled tools', 'lms', 'learning management systems'] }
+    ],
+    title: 'Percentage of Teachers Using ICT-Enabled Tools Including LMS & E-Learning Resources',
+    requirement_description: 'Percentage of teachers using ICT for effective teaching with Learning Management Systems (LMS), E-learning resources etc.',
+    expected_evidence: 'Faculty ICT User Roster, LMS Course Dashboards, Smart Classroom Inventory & E-Content Links',
+    evidence_type: 'ICT & LMS Usage Portfolios',
+    keywords: ['teachers using ict', 'teachers use ict enabled tools', 'learning management systems', 'e-learning resources'],
+    validation_rules: ['Reported teacher count reconciled with Extended Profile faculty strength and LMS/ICT evidence'],
+    scoring_weight: 15,
+    gap_conditions: 'Certified faculty ICT roster and LMS usage logs/webpage proof require upload.',
+    recommendation_template: 'Upload the certified list of faculty using ICT/LMS tools along with active LMS screenshots and smart classroom inventory.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Master ICT Classroom Geo-Tagged Inventory & Faculty LMS Digital Content Portfolios',
-    why_it_matters_default: 'Verifies digital transformation of pedagogy and tech-enabled interactive learning.',
-    what_to_do_default: 'Ensure all classrooms have ICT facilities and catalog faculty e-content modules on the LMS.',
-    how_to_verify_default: 'Verify LMS activity analytics, smart classroom geo-tagged inventories, and video lecture links.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Certified Faculty ICT Roster & Active LMS Usage Logs',
+    why_it_matters_default: 'Measures digital adoption in classroom instruction and online resource sharing.',
+    what_to_do_default: 'Attach the faculty list using ICT/LMS alongside platform usage screenshots and LMS URLs.',
+    how_to_verify_default: 'Verify listed teachers against LMS user directory and classroom ICT inventory.'
+  },
+  {
+    metric_id: '2.3.3',
+    sub_criterion: '2.3',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['ratio of students to mentor', 'mentor for academic', 'number of mentors'],
+    checkpoints: [
+      { checkpoint_id: '2.3.3-CP1', name: 'Mentor-Mentee Allocation & Academic Counseling Logs', expected_artifact: 'Certified Mentor List, Mentee Allotment Orders & Sample Mentoring Diaries', keywords: ['ratio of students to mentor', 'number of mentors', 'academic and stress'] }
+    ],
+    title: 'Ratio of Students to Mentor for Academic and Stress-Related Issues',
+    requirement_description: 'Ratio of students to mentor for academic and stress related issues.',
+    expected_evidence: 'Certified Mentor Allotment Circulars, Mentee Lists & Sample Counseling Logbooks',
+    evidence_type: 'Mentor-Mentee Allocation Records',
+    keywords: ['ratio of students to mentor', 'number of mentors', 'academic and stress related issues'],
+    validation_rules: ['Mentor count verified against full-time faculty roll and DVV-accepted mentor count'],
+    scoring_weight: 15,
+    gap_conditions: 'Certified mentor lists, student allotment registers, and DVV mentor count reconciliation require upload.',
+    recommendation_template: 'Upload the certified faculty mentor allotment lists, sample mentoring diaries, and DVV mentor-count reconciliation.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Mentor Allotment Circulars, Mentee Rosters & Counseling Logbooks',
+    why_it_matters_default: 'Demonstrates structured student advising and academic/stress mentoring.',
+    what_to_do_default: 'Upload certified mentor list matching DVV-verified mentor count alongside sample mentoring sheets.',
+    how_to_verify_default: 'Divide total students by verified mentors and verify circular dates.'
+  },
+  {
+    metric_id: '2.3.4',
+    sub_criterion: '2.3',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QlM',
+    semantic_concepts: ['innovation and creativity in teaching-learning', 'innovation and creativity'],
+    checkpoints: [
+      { checkpoint_id: '2.3.4-CP1', name: 'Pedagogical Innovation & Creative Teaching Initiatives', expected_artifact: 'Documented Innovation Activities, IEDC/Workshop Logs & Instructional Case Records', keywords: ['innovation and creativity', 'teaching-learning'] }
+    ],
+    title: 'Innovation and Creativity in Teaching-Learning',
+    requirement_description: 'Innovation and creativity in teaching-learning.',
+    expected_evidence: 'Documented Pedagogical Innovations, IEDC / Project Innovation Reports & Activity Photos/Minutes',
+    evidence_type: 'Teaching Innovation Portfolios',
+    keywords: ['innovation and creativity in teaching-learning', 'innovation and creativity'],
+    validation_rules: ['Specific innovative teaching practices and activity records documented'],
+    scoring_weight: 10,
+    gap_conditions: 'Documentary evidence of workshops, IEDC projects, or innovative pedagogical artifacts requires attachment.',
+    recommendation_template: 'Upload documented portfolios of innovative teaching methods, IEDC-sponsored projects, and department workshop records.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Innovative Pedagogy Dossiers, Workshop Reports & IEDC Activity Logs',
+    why_it_matters_default: 'Evaluates creative pedagogical practices beyond routine lecture delivery.',
+    what_to_do_default: 'Attach sample innovation artifacts, conference/workshop schedules, and sponsored student project logs.',
+    how_to_verify_default: 'Verify documented activity frequency, workshop logs, and IEDC project records.'
   },
 
   // =========================================================================
-  // 2.4 Teacher Profile and Quality (65 Marks)
+  // 2.4 Teacher Profile and Quality
   // =========================================================================
   {
     metric_id: '2.4.1',
     sub_criterion: '2.4',
     criterion: '2',
     manual_type: 'BOTH',
-    title: 'Percentage of Full-Time Teachers Against Sanctioned Posts',
-    requirement_description: 'Percentage of full-time teachers against sanctioned posts during the last five years.',
-    expected_evidence: 'Governing Body / Regulatory Sanction Orders, Faculty Appointment Letters, Joining Reports, and Annual Service Muster Rolls',
-    evidence_type: 'Sanction Orders & Faculty Appointment Records',
-    keywords: ['2.4.1', 'full-time teachers against sanctioned posts', 'sanctioned posts', 'number of full-time teachers', 'faculty strength'],
-    validation_rules: ['Sanction orders issued by competent statutory authority (Governing Body / University)', 'Full-time appointment letters and joining reports verified for all reported teachers'],
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['full time teachers against sanctioned posts', 'sanctioned posts', 'full-time teachers'],
+    checkpoints: [
+      { checkpoint_id: '2.4.1-CP1', name: 'Sanctioned Faculty Posts & Full-Time Faculty Appointments', expected_artifact: 'Statutory Sanction Letters, Faculty Appointment Letters & Joining Reports', keywords: ['sanctioned posts', 'full time teachers', 'full-time teachers'] }
+    ],
+    title: 'Percentage of Full-Time Teachers Against Sanctioned Posts (Last 5 Years)',
+    requirement_description: 'Percentage of full time teachers against sanctioned posts during the last five years.',
+    expected_evidence: 'Governing Body / Regulatory Post Sanction Letters, Year-wise Full-Time Teacher Lists & Joining Reports',
+    evidence_type: 'Sanction Orders & Faculty Rosters',
+    keywords: ['full time teachers against sanctioned posts', 'full-time teachers against sanctioned posts', 'sanctioned posts'],
+    validation_rules: ['Full-time teacher lists match Extended Profile 2.2 and statutory sanction letters'],
     scoring_weight: 20,
-    gap_conditions: 'Compile certified annual sanction orders alongside authenticated faculty appointment rosters.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Maintain 100% faculty recruitment against sanctioned posts approved by the Governing Body and regulatory authorities.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Initiate recruitment processes at least 2 months prior to academic sessions to fill vacant posts with qualified full-time faculty.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Retain official Governing Body post sanction letters, newspaper recruitment advertisements, selection committee minutes, and faculty joining reports.\n• DVV & PEER-TEAM DEFENSE: Reconcile year-wise full-time faculty counts against Extended Profile 2.2 and maintain individual faculty appointment files for DVV verification.',
+    gap_conditions: 'Statutory post sanction letters and year-wise faculty appointment rosters require upload.',
+    recommendation_template: 'Upload official Governing Body/AICTE/University sanction orders alongside certified year-wise faculty appointment lists.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Governing Body Faculty Sanction Orders & Verified Faculty Appointment/Joining Dossiers',
-    why_it_matters_default: 'Ensures statutory compliance with faculty recruitment norms and institutional stability.',
-    what_to_do_default: 'Maintain complete appointment files for all full-time teachers alongside annual sanction letters.',
-    how_to_verify_default: 'Cross-check faculty lists with appointment orders, joining reports, and Extended Profile 2.2.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Official Faculty Sanction Orders & Certified Full-Time Faculty Lists',
+    why_it_matters_default: 'Ensures adequacy and statutory approval of full-time teaching strength.',
+    what_to_do_default: 'Archive sanctioned-post approvals and year-wise full-time teacher lists signed by the Principal.',
+    how_to_verify_default: 'Cross-check faculty muster rolls with sanction letters and Extended Profile 2.2.'
   },
   {
     metric_id: '2.4.2',
     sub_criterion: '2.4',
     criterion: '2',
     manual_type: 'BOTH',
-    title: 'Percentage of Full Time Teachers with NET/SET/SLET/Ph.D./D.Sc./D.Litt.',
-    requirement_description: 'Percentage of full time teachers with NET/SET/SLET/Ph. D. / D.M. /  M.Ch. / D.N.B Superspeciality / D.Sc. / D.Litt. during the last five years.',
-    expected_evidence: 'Doctoral Degree Certificates, UGC-NET/CSIR-NET Qualification Scorecards, State SET Certificates, and Research Guide Recognition Letters',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['teachers with ph.d', 'ph.d', 'net/set/slet', 'doctorate'],
+    checkpoints: [
+      { checkpoint_id: '2.4.2-CP1', name: 'Faculty Ph.D. / NET / SET Qualification Certificates', expected_artifact: 'Year-wise List of Ph.D./NET/SET Faculty & Verified Degree Certificates', keywords: ['ph.d', 'net/set', 'full time teachers with'] }
+    ],
+    title: 'Percentage of Full-Time Teachers with Ph.D. / NET / SET / SLET',
+    requirement_description: 'Percentage of full time teachers with Ph.D. (or NET/SET/SLET/D.Sc./D.Litt.) during the last five years.',
+    expected_evidence: 'Certified Year-wise Faculty Ph.D./NET/SET Rosters & Copies of Awarded Doctoral Degrees',
     evidence_type: 'Faculty Qualification Credentials',
-    keywords: ['2.4.2', 'full time teachers with net/set/slet/ph. d.', 'ph.d', 'highest qualification', 'net/set', 'doctorate'],
-    validation_rules: ['Ph.D. degree certificates issued by recognized universities under UGC regulations', 'NET/SET certificates authenticated with official roll numbers'],
-    scoring_weight: 25,
-    gap_conditions: 'Archive validated copies of highest degree certificates for all full-time faculty members.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Elevate the percentage of doctorate (Ph.D.) and NET/SET qualified full-time faculty to exceed 50% across all departments.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Sponsor faculty for doctoral research, provide paid study leaves, and institute financial incentives for Ph.D. completions.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain authenticated copies of Ph.D. degree notifications, UGC/CSIR-NET certificates, and university research supervisor approval orders.\n• DVV & PEER-TEAM DEFENSE: Compile a master qualification ledger with year of award, awarding university name, and subject discipline matching DVV Excel template formats.',
+    keywords: ['full time teachers with ph.d', 'net/set/slet/ph. d.', 'ph.d.'],
+    validation_rules: ['Ph.D. degree certificates verified and year-wise faculty counts reconciled with DVV'],
+    scoring_weight: 20,
+    gap_conditions: 'Authenticated Ph.D. degree certificates and DVV-reconciled faculty qualification lists require verification.',
+    recommendation_template: 'Upload verified Ph.D./NET/SET degree certificates and reconcile year-wise counts with DVV-accepted figures.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Verified Ph.D. Degree Notifications & UGC-NET / SET Scorecard Dossiers',
-    why_it_matters_default: 'Heavyweight indicator of faculty scholarly caliber, research culture, and postgraduate mentoring quality.',
-    what_to_do_default: 'Maintain certified degree copies and incentivize non-Ph.D. faculty to complete doctoral programs.',
-    how_to_verify_default: 'Verify degree issuing universities, award dates, and NET/SET certification codes.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Authenticated Ph.D. / NET / SET Degree Certificates & Year-wise List',
+    why_it_matters_default: 'Reflects scholarly qualification level of the full-time faculty.',
+    what_to_do_default: 'Upload university-issued Ph.D. notifications/certificates matching year-wise faculty tables.',
+    how_to_verify_default: 'Verify Ph.D. award dates against the years reported in the SSR.'
   },
   {
     metric_id: '2.4.3',
     sub_criterion: '2.4',
     criterion: '2',
     manual_type: 'BOTH',
-    title: 'Average Teaching Experience of Full Time Teachers in the Same Institution',
-    requirement_description: 'Average teaching experience of full time teachers in the same institution (Data for the latest completed academic year in number of years).',
-    expected_evidence: 'Institutional Service Registers, Date-of-Joining Verification Ledgers, Experience Certificates, and Faculty Retention Records',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['teaching experience', 'years of experience', 'same institution'],
+    checkpoints: [
+      { checkpoint_id: '2.4.3-CP1', name: 'Faculty Institutional Teaching Experience Ledgers', expected_artifact: 'Certified Faculty Joining Dates & Institutional Service Experience Computation Sheet', keywords: ['teaching experience', 'same institution', 'number of years'] }
+    ],
+    title: 'Average Teaching Experience of Full-Time Teachers in the Same Institution',
+    requirement_description: 'Average teaching experience per full time teacher in the same institution (in number of years).',
+    expected_evidence: 'Certified Institutional Faculty List with Joining Dates & Total Service Computation Sheet',
     evidence_type: 'Faculty Service & Retention Ledgers',
-    keywords: ['2.4.3', 'average teaching experience of full time teachers', 'same institution', 'years of experience', 'service book'],
-    validation_rules: ['Experience computed strictly for service rendered within the same institution', 'Calculation verified as Total Years of Service / Total Full-Time Teachers in current year'],
-    scoring_weight: 20,
-    gap_conditions: 'Reconcile faculty service start dates with original appointment and joining documentation.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Maintain institutional faculty retention strategies achieving an average teaching experience of over 8 years in the same institution.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Enact transparent career advancement schemes (CAS), annual increments, research grants, and welfare benefits to minimize faculty attrition.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Archive institutional service books, certified date-of-joining logs signed by the Principal, and annual experience computation spreadsheets.\n• DVV & PEER-TEAM DEFENSE: Ensure that date-of-joining entries in the DVV Excel template exactly match individual faculty joining letters and institutional PF/payroll registers.',
+    keywords: ['teaching experience per full time teacher', 'average teaching experience', 'same institution'],
+    validation_rules: ['Service duration calculated from date of joining within the institution'],
+    scoring_weight: 15,
+    gap_conditions: 'Certified faculty service ledger showing date of joining and total service years requires verification.',
+    recommendation_template: 'Upload the Principal-certified faculty experience sheet listing joining dates and total service years per teacher.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Certified Institutional Experience Computation Spreadsheets & Faculty Service Ledgers',
-    why_it_matters_default: 'Demonstrates institutional stability, faculty satisfaction, and continuity in academic delivery.',
-    what_to_do_default: 'Maintain certified date-of-joining records and calculate average service length accurately.',
-    how_to_verify_default: 'Cross-check date-of-joining against appointment letters, service books, and payroll records.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Certified Date-of-Joining Faculty Ledger & Service Years Sheet',
+    why_it_matters_default: 'Indicates faculty stability and teaching continuity within the institution.',
+    what_to_do_default: 'Compile verified joining-date registers aligned with appointment letters.',
+    how_to_verify_default: 'Verify joining dates and sum of experience divided by full-time teacher count.'
+  },
+  {
+    metric_id: '2.4.4',
+    sub_criterion: '2.4',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['received awards', 'fellowships', 'state, national, international'],
+    checkpoints: [
+      { checkpoint_id: '2.4.4-CP1', name: 'Faculty Awards, Recognition & Fellowship Records', expected_artifact: 'Award / Fellowship Certificates from Government-Recognised Bodies (or Nil Verification)', keywords: ['received awards', 'fellowships', 'award letters'] }
+    ],
+    title: 'Percentage of Full-Time Teachers Receiving State / National / International Awards & Fellowships',
+    requirement_description: 'Percentage of full time teachers who received awards, recognition, fellowships at State, National, International level from Government, recognised bodies during the last five years.',
+    expected_evidence: 'Scanned E-Copies of Government/Recognised Body Award Letters (or DVV Zero/Nil Clarification)',
+    evidence_type: 'Faculty Award & Fellowship Letters',
+    keywords: ['full time teachers who received awards', 'fellowships', 'recognised bodies'],
+    validation_rules: ['Award letters from eligible government-recognised bodies verified; zero-count or DVV reductions flagged'],
+    scoring_weight: 10,
+    gap_conditions: 'SSR reports 0 post-DVV awards after DVV rejected pre-DVV claims; verify if eligible government-recognised award certificates exist.',
+    recommendation_template: 'Reconcile faculty award submissions against eligible government-recognised bodies and archive e-copies of valid awards.',
+    mandatory: false,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Eligible Government-Recognised Faculty Award Letters / DVV Reconciliation Record',
+    why_it_matters_default: 'Measures external academic recognition earned by full-time faculty.',
+    what_to_do_default: 'Review any unaccepted award claims against NAAC eligibility norms and archive valid award e-copies.',
+    how_to_verify_default: 'Inspect awarding body recognition status and exact award year.'
+  },
+  {
+    metric_id: '2.4.5',
+    sub_criterion: '2.4',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['teachers from other states', 'other states against sanctioned posts'],
+    checkpoints: [
+      { checkpoint_id: '2.4.5-CP1', name: 'Faculty from Other States Roster & Proofs', expected_artifact: 'Certified List of Out-of-State Full-Time Teachers with Appointment Orders & Domicile Proof', keywords: ['teachers from other states', 'other state', 'sanctioned posts'] }
+    ],
+    title: 'Average Percentage of Full-Time Teachers from Other States Against Sanctioned Posts',
+    requirement_description: 'Average percentage of full time teachers from other States against sanctioned posts during the last five years.',
+    expected_evidence: 'Certified List of Full-Time Faculty from Other States & Supporting State/Address Proofs',
+    evidence_type: 'Out-of-State Faculty Rosters',
+    keywords: ['teachers from other states', 'full time teachers from other states', 'sanctioned posts'],
+    validation_rules: ['Out-of-state faculty count verified against sanctioned posts and state-of-origin proofs'],
+    scoring_weight: 10,
+    gap_conditions: 'Certified list of full-time teachers from other states and state-of-origin proofs require upload.',
+    recommendation_template: 'Upload the certified year-wise list of out-of-state teachers along with appointment letters and domicile proofs.',
+    mandatory: false,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Certified List of Out-of-State Faculty & Address/Domicile Proofs',
+    why_it_matters_default: 'Reflects regional diversity in faculty recruitment.',
+    what_to_do_default: 'Maintain year-wise state-of-origin faculty records certified by the Principal.',
+    how_to_verify_default: 'Cross-check listed teachers with faculty service files and state addresses.'
   },
 
   // =========================================================================
-  // 2.5 Evaluation Process and Reforms (40 Marks)
+  // 2.5 Evaluation Process and Reforms
   // =========================================================================
   {
     metric_id: '2.5.1',
     sub_criterion: '2.5',
     criterion: '2',
-    manual_type: 'BOTH',
-    title: 'Transparency in Internal / External Assessment & Grievance Redressal Mechanism',
-    requirement_description: 'Mechanism of internal/external assessment is transparent and the grievance redressal system is time- bound and efficient.',
-    expected_evidence: 'Institutional Academic Calendar with CIE Dates, Evaluated Answer Blue-Books with Student Signatures, Marking Rubrics, and Grievance Cell Minutes',
-    evidence_type: 'Assessment Transparency & Grievance Manuals',
-    keywords: ['2.5.1', 'mechanism of internal/external assessment is transparent', 'grievance redressal system is time- bound and efficient', 'cie', 'answer scripts shown'],
-    validation_rules: ['Evaluated internal assessment scripts shown to students with rubrics discussed in class', 'Time-bound grievance redressal mechanism operational with documented resolutions'],
-    scoring_weight: 20,
-    gap_conditions: 'Consolidate sample evaluated answer sheets with student acknowledgments and Grievance Committee minutes.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Enforce complete transparency in continuous internal evaluations with published marking schemes and time-bound grievance resolution.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Display evaluated answer sheets to students within 5 days of examination and obtain signed student acknowledgments.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Archive continuous evaluation schedules, sample evaluated answer scripts with student signatures, and Examination Grievance Cell register.\n• DVV & PEER-TEAM DEFENSE: Present documented logs of resolved examination queries and certified CIE notification circulars to the peer team during on-site inspection.',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QlM',
+    semantic_concepts: ['reforms in continuous internal evaluation', 'cie', 'internal evaluation'],
+    checkpoints: [
+      { checkpoint_id: '2.5.1-CP1', name: 'Reforms in Continuous Internal Evaluation (CIE) System', expected_artifact: 'CIE Reform Circulars, Question Paper Scrutiny Minutes & Evaluation Rubrics', keywords: ['reforms in continuous internal evaluation', 'cie', 'internal assessment'] }
+    ],
+    title: 'Reforms in Continuous Internal Evaluation (CIE) System at Institutional Level',
+    requirement_description: 'Reforms in Continuous Internal Evaluation (CIE) system at the institutional level.',
+    expected_evidence: 'IQAC / Exam Cell CIE Guidelines, Question Paper Scrutiny Approvals & Assignment/Lab Evaluation Rubrics',
+    evidence_type: 'CIE Reforms Documentation',
+    keywords: ['reforms in continuous internal evaluation', 'continuous internal evaluation', 'cie'],
+    validation_rules: ['Institutional CIE reforms and examination quality controls documented'],
+    scoring_weight: 10,
+    gap_conditions: 'Supporting CIE reform circulars, IQAC scrutiny logs, and sample rubrics require attachment.',
+    recommendation_template: 'Upload IQAC question-paper scrutiny minutes, revised CIE evaluation circulars, and sample lab assessment rubrics.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Sample Evaluated Answer Sheets with Student Signatures & Exam Grievance Redressal Proceedings',
-    why_it_matters_default: 'Ensures fairness, transparency, and accountability in student assessment systems.',
-    what_to_do_default: 'Publish CIE answer keys, show evaluated blue-books to students, and maintain grievance resolution logs.',
-    how_to_verify_default: 'Review sample evaluated answer scripts, student signature acknowledgment sheets, and grievance registers.'
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'IQAC Question Scrutiny Logs & Institutional CIE Reform Notifications',
+    why_it_matters_default: 'Demonstrates ongoing quality enhancements in internal assessment.',
+    what_to_do_default: 'Compile CIE reform circulars, exam cell minutes, and rubric samples.',
+    how_to_verify_default: 'Review IQAC audit approvals on internal exam papers and rubric policies.'
+  },
+  {
+    metric_id: '2.5.1',
+    sub_criterion: '2.5',
+    criterion: '2',
+    manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QlM',
+    semantic_concepts: ['internal/external assessment is transparent', 'grievance redressal system'],
+    checkpoints: [
+      { checkpoint_id: '2.5.1-CP1', name: 'CIE Assessment Transparency & Time-Bound Grievance Redressal', expected_artifact: 'CIE Schedules, Evaluated Answer Scripts & Grievance Minutes', keywords: ['internal/external assessment', 'transparent', 'grievance redressal'] }
+    ],
+    title: 'Mechanism of Internal / External Assessment Transparency & Grievance Redressal',
+    requirement_description: 'Mechanism of internal/external assessment is transparent and the grievance redressal system is time-bound and efficient.',
+    expected_evidence: 'Academic Calendar with CIE Dates, Evaluated Answer Sheets, Rubrics & Grievance Cell Logs',
+    evidence_type: 'Assessment Transparency & Grievance Records',
+    keywords: ['mechanism of internal/external assessment is transparent', 'grievance redressal system'],
+    validation_rules: ['Evaluated internal scripts shared and time-bound grievances tracked'],
+    scoring_weight: 20,
+    gap_conditions: 'Sample evaluated scripts, CIE schedules, and grievance closure logs require upload.',
+    recommendation_template: 'Upload sample evaluated answer scripts with student sign-offs, CIE timetables, and Exam Grievance Cell logs.',
+    mandatory: true,
+    framework_version: 'NAAC Revised / Autonomous Manual (Criterion 2)',
+    what_is_missing_default: 'Sample Evaluated Answer Scripts & Exam Grievance Redressal Logs',
+    why_it_matters_default: 'Ensures fairness and accountability in student evaluations.',
+    what_to_do_default: 'Maintain evaluated scripts with student acknowledgments and grievance logs.',
+    how_to_verify_default: 'Inspect script acknowledgment sheets and grievance closure timelines.'
+  },
+  {
+    metric_id: '2.5.2',
+    sub_criterion: '2.5',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QlM',
+    semantic_concepts: ['mechanism of internal assessment is transparent and robust', 'frequency and variety'],
+    checkpoints: [
+      { checkpoint_id: '2.5.2-CP1', name: 'Transparent & Robust Internal Assessment (Frequency & Variety)', expected_artifact: 'Internal Assessment Policy, Test Timetables, Answer Key Publications & Variety of Assessment Tools', keywords: ['mechanism of internal assessment', 'transparent and robust', 'frequency and variety'] }
+    ],
+    title: 'Mechanism of Internal Assessment Transparency & Robustness (Frequency and Variety)',
+    requirement_description: 'Mechanism of internal assessment is transparent and robust in terms of frequency and variety.',
+    expected_evidence: 'Internal Assessment Schedules, Sample Marked Scripts, Answer Keys & Multiple Assessment Component Ledgers',
+    evidence_type: 'Internal Assessment Transparency Records',
+    keywords: ['mechanism of internal assessment is transparent and robust', 'frequency and variety'],
+    validation_rules: ['Frequency and variety of internal assessment instruments documented'],
+    scoring_weight: 10,
+    gap_conditions: 'Supporting internal assessment timetables, marked scripts, and answer-key displays require attachment.',
+    recommendation_template: 'Upload semester assessment plans, sample marked blue-books signed by students, and diverse assessment records.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Internal Test Timetables, Signed Marked Answer Scripts & Assessment Policies',
+    why_it_matters_default: 'Verifies continuous, varied, and transparent internal student evaluation.',
+    what_to_do_default: 'Archive marked test papers with student signatures alongside variety assessment logs.',
+    how_to_verify_default: 'Inspect assessment timetables and student-acknowledged mark lists.'
   },
   {
     metric_id: '2.5.2',
     sub_criterion: '2.5',
     criterion: '2',
     manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QlM',
+    semantic_concepts: ['internal examination related grievances', 'time-bound and efficient'],
+    checkpoints: [
+      { checkpoint_id: '2.5.2-CP1', name: 'Internal Examination Grievance Redressal Mechanism', expected_artifact: 'Exam Grievance SOP, Appeal Forms & Chronological Resolution Register', keywords: ['internal examination related grievances', 'time-bound and efficient', 're-valuation'] }
+    ],
     title: 'Mechanism to Deal with Internal Examination Related Grievances',
     requirement_description: 'Mechanism to deal with internal examination related grievances is transparent, time-bound and efficient.',
-    expected_evidence: 'Standard Operating Procedures (SOPs) for Exam Grievances, Departmental Grievance Registers, Re-evaluation Records, and Action Notifications',
+    expected_evidence: 'Examination Grievance SOP, Grievance Registers, Re-evaluation Logs & Resolution Notices',
     evidence_type: 'Examination Grievance Redressal Dossiers',
-    keywords: ['2.5.2', 'internal examination related grievances', 'transparent, time-bound and efficient', 'exam grievance redressal', 're-totaling', 're-evaluation'],
-    validation_rules: ['Multi-tier grievance handling structure (Faculty -> HoD -> Examination Cell -> Principal)', 'Standardized timeframe (<= 7 days) strictly adhered to and documented'],
+    keywords: ['internal examination related grievances', 'time-bound and efficient', 'grievance redressal'],
+    validation_rules: ['Multi-tier time-bound grievance redressal structure and logs documented'],
     scoring_weight: 20,
-    gap_conditions: 'Compile standardized examination grievance submission forms and chronological case closure logs.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Maintain a formal two-tier internal examination grievance mechanism ensuring resolution within 7 working days.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Standardize the grievance submission format on the student portal and maintain a central register recording date of receipt and resolution.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Compile institutional examination grievance standard operating procedures (SOPs), sample student appeal forms, and re-evaluation minutes.\n• DVV & PEER-TEAM DEFENSE: Retain indexed grievance redressal registers with chronological case closures signed by the Controller of Examinations for peer team audit.',
+    gap_conditions: 'Examination grievance SOP and chronological case resolution registers require upload.',
+    recommendation_template: 'Upload the exam grievance SOP and chronological appeal/re-evaluation closure logs.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Examination Grievance Redressal SOP & Case-Wise Chronological Resolution Register',
-    why_it_matters_default: 'Protects student academic interests through time-bound and documented dispute resolution.',
-    what_to_do_default: 'Establish a structured examination grievance procedure and log all submitted queries and resolutions.',
-    how_to_verify_default: 'Inspect grievance registers, appeal forms, re-evaluation records, and resolution notices.'
+    framework_version: 'NAAC Revised / Autonomous Manual (Criterion 2)',
+    what_is_missing_default: 'Examination Grievance Redressal SOP & Case Closure Register',
+    why_it_matters_default: 'Protects student rights via documented, time-bound dispute resolution.',
+    what_to_do_default: 'Maintain central grievance logs showing resolution dates and outcomes.',
+    how_to_verify_default: 'Inspect appeal logs, re-totaling records, and resolution timelines.'
+  },
+  {
+    metric_id: '2.5.3',
+    sub_criterion: '2.5',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QlM',
+    semantic_concepts: ['examination related grievances', 'time-bound and efficient', 're-valuation', 'grievance redressal'],
+    checkpoints: [
+      { checkpoint_id: '2.5.3-CP1', name: 'Examination Grievance Redressal Escalation & Revaluation Support', expected_artifact: 'Grievance Committee SOP, Appeal Logs, University Revaluation Facilitation & Case Closures', keywords: ['examination related grievances', 'time-bound and efficient', 're-valuation'] }
+    ],
+    title: 'Mechanism to Deal with Examination Related Grievances (Transparent, Time-Bound & Efficient)',
+    requirement_description: 'Mechanism to deal with examination related grievances is transparent, time-bound and efficient.',
+    expected_evidence: 'Grievance Redressal Policy, Student Appeal Registers, University Re-evaluation Records & Committee Minutes',
+    evidence_type: 'Examination Grievance Redressal Dossiers',
+    keywords: ['examination related grievances', 'time-bound and efficient', 'grievance redressal committee', 're-valuation'],
+    validation_rules: ['Faculty -> HoD -> Grievance Committee escalation and university revaluation process documented'],
+    scoring_weight: 10,
+    gap_conditions: 'Signed Examination Grievance Committee minutes and appeal resolution registers require upload.',
+    recommendation_template: 'Upload Exam Grievance Committee minutes, sample student revaluation requests, and chronological closure registers.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Exam Grievance Committee Minutes, Revaluation Logs & Closure Register',
+    why_it_matters_default: 'Verifies fair, prompt redressal of internal and external exam discrepancies.',
+    what_to_do_default: 'Archive documented grievance logs and committee resolutions signed by the Principal/Controller.',
+    how_to_verify_default: 'Check case receipt vs resolution dates in institutional grievance registers.'
+  },
+  {
+    metric_id: '2.5.4',
+    sub_criterion: '2.5',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QlM',
+    semantic_concepts: ['adheres to the academic calendar', 'conduct of cie', 'lesson plan', 'assessment plan'],
+    checkpoints: [
+      { checkpoint_id: '2.5.4-CP1', name: 'Academic Calendar Adherence for Continuous Internal Evaluation (CIE)', expected_artifact: 'Published Academic Calendars, Lesson Plans, Assessment Schedules & Class Committee Minutes', keywords: ['adheres to the academic calendar', 'conduct of cie', 'assessment plan'] }
+    ],
+    title: 'Adherence to the Academic Calendar for the Conduct of CIE',
+    requirement_description: 'The institution adheres to the academic calendar for the conduct of CIE.',
+    expected_evidence: 'University/College Academic Calendars, Semester Assessment Plans, Lesson Plans & Class Committee Monitoring Logs',
+    evidence_type: 'Academic Calendar & CIE Compliance Records',
+    keywords: ['adheres to the academic calendar', 'conduct of cie', 'assessment plan', 'class committee'],
+    validation_rules: ['Scheduled vs actual internal exam and assignment dates aligned with academic calendar'],
+    scoring_weight: 10,
+    gap_conditions: 'Academic calendar copies, internal exam schedules, and class committee minutes require upload.',
+    recommendation_template: 'Upload institutional academic calendars alongside actual CIE exam timetables and class-committee tracking logs.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Published Academic Calendars, Actual CIE Timetables & Class Committee Minutes',
+    why_it_matters_default: 'Demonstrates schedule discipline and predictability in internal evaluations.',
+    what_to_do_default: 'Archive published academic calendars paired with actual test dates and lesson-plan monitoring logs.',
+    how_to_verify_default: 'Compare academic calendar milestones against actual CIE dates and assignment logs.'
   },
 
   // =========================================================================
-  // 2.6 Student Performance and Learning Outcomes (60 Marks)
+  // 2.6 Student Performance and Learning Outcomes
   // =========================================================================
   {
     metric_id: '2.6.1',
     sub_criterion: '2.6',
     criterion: '2',
-    manual_type: 'BOTH',
-    title: 'Programme Outcomes (POs) & Course Outcomes (COs) Dissemination & Attainment Evaluation',
-    requirement_description: 'Programme Outcomes (POs) and Course Outcomes (COs) for all Programmes offered by the institution are stated and displayed on website and attainment of POs and COs are evaluated.',
-    expected_evidence: 'Course Files with CO-PO Articulation Matrices, Direct (CIE/SEE) and Indirect (Exit Survey) Attainment Calculation Worksheets, and Institutional Website Links',
-    evidence_type: 'Outcome-Based Education (OBE) Portfolios',
-    keywords: ['2.6.1', 'programme outcomes (pos) and course outcomes (cos)', 'stated and displayed on website', 'attainment of pos and cos are evaluated', 'obe', 'bloom taxonomy'],
-    validation_rules: ['All courses have defined COs aligned with Bloom’s taxonomy and mapped to POs/PSOs', 'Documented attainment evaluation mechanism with direct (CIE/SEE) and indirect assessment components'],
-    scoring_weight: 30,
-    gap_conditions: 'Complete department-wide CO-PO articulation matrices and quantitative attainment computation sheets.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Formulate, publish, and rigorously measure Course Outcomes (COs) and Programme Outcomes (POs) following Outcome-Based Education (OBE) norms.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Calculate semester direct attainment (80% from CIE and university exams) and indirect attainment (20% from graduate surveys) for every course.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain course files with CO-PO mapping matrices, Bloom’s taxonomy question tags, direct/indirect calculation sheets, and website publication links.\n• DVV & PEER-TEAM DEFENSE: Present department-wise CO-PO attainment dossiers and demonstrate tangible continuous curriculum improvements based on attainment gaps during peer audit.',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QlM',
+    semantic_concepts: ['program outcomes, program specific outcomes and course outcomes', 'stated and displayed', 'communicated'],
+    checkpoints: [
+      { checkpoint_id: '2.6.1-CP1', name: 'Stating, Display & Communication of POs, PSOs and COs', expected_artifact: 'Website Links, Syllabi / CO Exemplars, Lab Record Prints & Department Display Proofs', keywords: ['program outcomes', 'program specific outcomes', 'course outcomes', 'stated and displayed', 'communicated'] }
+    ],
+    title: 'Program Outcomes, Program Specific Outcomes and Course Outcomes Stated, Displayed & Communicated',
+    requirement_description: 'Program outcomes, program specific outcomes and course outcomes for all programs offered by the Institution are stated and displayed on website and communicated to teachers and students.',
+    expected_evidence: 'CO/PO Master Exemplars, Department Website URLs, Syllabus Extracts & Student Handbook/Lab Record Displays',
+    evidence_type: 'PO / PSO / CO Statement & Display Records',
+    keywords: ['program outcomes, program specific outcomes and course outcomes', 'stated and displayed on website', 'communicated to teachers and students'],
+    validation_rules: ['POs/PSOs/COs defined for all programs and publicly displayed on college website'],
+    scoring_weight: 20,
+    gap_conditions: 'CO exemplar file, live department website links, and communication proofs require upload.',
+    recommendation_template: 'Upload the consolidated PO/PSO/CO exemplar dossier alongside active department website links and handbook excerpts.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Course Files with CO-PO Attainment Calculation Spreadsheets & Continuous Quality Improvement (CQI) Loops',
-    why_it_matters_default: 'Core pillar of Outcome-Based Education (OBE) and Washington Accord/NAAC compliance.',
-    what_to_do_default: 'Map COs to POs in all course files and compute direct/indirect attainment at the end of each semester.',
-    how_to_verify_default: 'Verify attainment calculation sheets, examination question paper CO mappings, and website displays.'
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Course Outcomes Exemplars & Institutional Website PO/PSO Display Links',
+    why_it_matters_default: 'Establishes transparent outcome-based learning expectations for all stakeholders.',
+    what_to_do_default: 'Publish POs, PSOs, and COs on institutional webpages and upload exemplary course-outcome files.',
+    how_to_verify_default: 'Verify live website PO/PSO/CO links and sample student handbook/lab-record prints.'
+  },
+  {
+    metric_id: '2.6.1',
+    sub_criterion: '2.6',
+    criterion: '2',
+    manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QlM',
+    semantic_concepts: ['programme outcomes', 'course outcomes', 'stated and displayed', 'attainment'],
+    checkpoints: [
+      { checkpoint_id: '2.6.1-CP1', name: 'POs & COs Dissemination and Attainment Evaluation', expected_artifact: 'Course Files with CO-PO Matrices, Attainment Calculations & Website Links', keywords: ['programme outcomes', 'course outcomes', 'stated and displayed', 'attainment'] }
+    ],
+    title: 'Programme Outcomes (POs) & Course Outcomes (COs) Dissemination & Attainment Evaluation',
+    requirement_description: 'Programme Outcomes (POs) and Course Outcomes (COs) for all Programmes offered are stated, displayed on website and attainment is evaluated.',
+    expected_evidence: 'Course Files with CO-PO Matrices, Direct/Indirect Attainment Calculations & Website Links',
+    evidence_type: 'Outcome-Based Education (OBE) Portfolios',
+    keywords: ['programme outcomes (pos) and course outcomes (cos)', 'stated and displayed on website', 'attainment of pos and cos'],
+    validation_rules: ['CO-PO mappings and direct/indirect attainment calculations documented'],
+    scoring_weight: 30,
+    gap_conditions: 'CO-PO articulation matrices and direct/indirect attainment spreadsheets require upload.',
+    recommendation_template: 'Upload course-wise CO-PO articulation matrices, attainment calculation sheets, and website links.',
+    mandatory: true,
+    framework_version: 'NAAC Revised / Autonomous Manual (Criterion 2)',
+    what_is_missing_default: 'CO-PO Attainment Spreadsheets & Continuous Quality Improvement Loops',
+    why_it_matters_default: 'Core pillar of Outcome-Based Education (OBE) evaluation.',
+    what_to_do_default: 'Compute semester direct/indirect CO-PO attainment across programs and publish outcomes.',
+    how_to_verify_default: 'Inspect attainment spreadsheets, question-paper CO tags, and website displays.'
+  },
+  {
+    metric_id: '2.6.2',
+    sub_criterion: '2.6',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QlM',
+    semantic_concepts: ['attainment of program outcomes', 'program specific outcomes', 'course outcomes', 'direct assessment', 'indirect assessment'],
+    mismatch_concepts: ['average pass percentage of students', 'final year students who passed'],
+    checkpoints: [
+      { checkpoint_id: '2.6.2-CP1', name: 'Direct & Indirect Attainment Evaluation of POs, PSOs and COs', expected_artifact: 'Direct (CIE/University) & Indirect (Exit Survey/Workshop) PO-PSO-CO Attainment Calculation Sheets', keywords: ['attainment of program outcomes', 'direct assessment', 'indirect assessment', 'co-po mapping', 'exit surveys'] }
+    ],
+    title: 'Attainment of Program Outcomes, Program Specific Outcomes and Course Outcomes Evaluated by the Institution',
+    requirement_description: 'Attainment of program outcomes, program specific outcomes and course outcomes are evaluated by the institution.',
+    expected_evidence: 'CO-PO Articulation Matrices, Direct/Indirect Attainment Rubrics, Exit Surveys & Semester Attainment Calculation Reports',
+    evidence_type: 'PO / PSO / CO Attainment Evaluation Records',
+    keywords: ['attainment of program outcomes', 'program specific outcomes and course outcomes are evaluated', 'direct assessment', 'indirect assessment'],
+    validation_rules: ['Direct and indirect attainment calculation methodology documented and evidenced with rubrics/sheets'],
+    scoring_weight: 20,
+    gap_conditions: 'Quantitative CO-PO attainment worksheets, target thresholds, and exit-survey compilations require upload.',
+    recommendation_template: 'Upload course-wise direct/indirect PO-PSO-CO attainment calculation sheets, target thresholds, and alumni/exit survey data.',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Direct/Indirect PO-PSO-CO Attainment Sheets & Exit Survey Analysis',
+    why_it_matters_default: 'Demonstrates measurable evaluation of learning-outcome achievement.',
+    what_to_do_default: 'Attach semester-wise CO-PO attainment sheets combining CIE/university scores with exit surveys.',
+    how_to_verify_default: 'Review CO target levels, weighted direct/indirect formulas, and sample course attainment sheets.'
   },
   {
     metric_id: '2.6.2',
     sub_criterion: '2.6',
     criterion: '2',
     manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['pass percentage', 'final year students', 'passed', 'appeared'],
+    mismatch_concepts: ['attainment of program outcomes', 'direct assessment', 'indirect assessment'],
+    checkpoints: [
+      { checkpoint_id: '2.6.2-CP1', name: 'Final-Year University Examination Result Gazettes & Pass Lists', expected_artifact: 'Certified Result Gazettes & Controller of Examinations Pass Statistics', keywords: ['pass percentage', 'final year students', 'passed', 'appeared'] }
+    ],
     title: 'Pass Percentage of Final Year Students in University Examinations',
-    requirement_description: 'Pass percentage of Students during last five years (Data for latest completed academic year and 5-year average).',
-    expected_evidence: 'Affiliating University Certified Result Ledgers, Program-Wise Pass Percentage Calculation Sheets, and Controller of Examinations Authentications',
+    requirement_description: 'Pass percentage of Students during last five years (excluding backlog students).',
+    expected_evidence: 'Affiliating University Certified Result Ledgers, Programme-wise Pass Calculation Sheets & CoE Authentications',
     evidence_type: 'University Result Gazettes & Pass Certifications',
-    keywords: ['2.6.2', 'pass percentage of students', 'final year students', 'university examination', 'passed students', 'appeared students'],
-    validation_rules: ['Appeared and passed student counts verified from official university result gazettes', 'Reconciled against Extended Profile 2.2 final year student numbers'],
+    keywords: ['pass percentage of students', 'final year students', 'university examination'],
+    validation_rules: ['Appeared and passed counts verified against official university result gazettes'],
     scoring_weight: 30,
-    gap_conditions: 'Obtain certified university result gazettes signed by the Controller of Examinations.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Maintain final-year graduating pass percentage above 80% across all programmes in affiliating university examinations.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Implement targeted pre-exam revision workshops, university question paper solution banks, and mock test series to maximize student pass rates.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Archive official university result notification gazettes, annual result analysis reports approved by HoDs, and Controller of Examinations certificates.\n• DVV & PEER-TEAM DEFENSE: Reconcile appeared and passed student figures with Extended Profile 2.2 to prevent any mathematical discrepancies in DVV verification.',
+    gap_conditions: 'Certified university result sheets and program-wise pass tables require upload.',
+    recommendation_template: 'Upload certified university final-year result gazettes reconciling passed and appeared counts across five years.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Official University Result Gazettes Certified by Controller of Examinations',
-    why_it_matters_default: 'Primary summative metric of institutional academic success and student educational attainment.',
-    what_to_do_default: 'Compile certified university result sheets and analyze department-wise pass percentages annually.',
-    how_to_verify_default: 'Cross-check passed vs appeared counts from university gazettes against Extended Profile 2.2.'
+    framework_version: 'NAAC Revised / Autonomous Manual (Criterion 2)',
+    what_is_missing_default: 'University Certified Result Gazettes & Program Pass Statements',
+    why_it_matters_default: 'Summative indicator of graduating student academic achievement.',
+    what_to_do_default: 'Compile certified university result statements signed by Principal/CoE.',
+    how_to_verify_default: 'Cross-check passed vs appeared student counts against official university gazettes.'
+  },
+  {
+    metric_id: '2.6.3',
+    sub_criterion: '2.6',
+    criterion: '2',
+    manual_type: 'AFFILIATED',
+    manual_families: ['AFFILIATED_PRE2020_RAF'],
+    metric_type: 'QnM',
+    semantic_concepts: ['average pass percentage', 'final year students who passed', 'students who appeared'],
+    checkpoints: [
+      { checkpoint_id: '2.6.3-CP1', name: 'Five-Year Final-Year Pass Percentage & University Result Statements', expected_artifact: 'Certified University Annual Result Reports & DVV-Reconciled Passed/Appeared Student Statements', keywords: ['average pass percentage', 'passed the examination', 'appeared for the examination'] }
+    ],
+    title: 'Average Pass Percentage of Final-Year Students',
+    requirement_description: 'Average pass percentage of Students (Final year students passed vs appeared across the last five years).',
+    expected_evidence: 'University-Certified Final-Year Result Statements, Programme-wise Pass Lists & DVV Reconciliation Proof',
+    evidence_type: 'University Result Gazettes & Pass Statements',
+    keywords: ['average pass percentage of students', 'passed the examination', 'appeared for the examination'],
+    validation_rules: ['Passed and appeared final-year counts reconciled against university result reports and DVV remarks'],
+    scoring_weight: 20,
+    gap_conditions: 'Official university annual result reports and DVV reconciliation sheets (including 5-year vs 1-year correction) require upload.',
+    recommendation_template: 'Upload certified annual university result statements supporting the DVV-verified 5-year totals (passed vs appeared).',
+    mandatory: true,
+    framework_version: 'NAAC Affiliated UG/PG Manual (Pre-2020 RAF — Criterion 2)',
+    what_is_missing_default: 'Certified University Annual Result Statements Supporting DVV Totals',
+    why_it_matters_default: 'Primary quantitative metric of graduating student success across five years.',
+    what_to_do_default: 'Attach university examination result gazettes matching DVV-accepted passed and appeared figures.',
+    how_to_verify_default: 'Verify program-wise passed/appeared sums against certified university result sheets.'
   },
 
   // =========================================================================
-  // 2.7 Student Satisfaction Survey (60 Marks)
+  // 2.7 Student Satisfaction Survey
   // =========================================================================
   {
     metric_id: '2.7.1',
     sub_criterion: '2.7',
     criterion: '2',
     manual_type: 'BOTH',
+    manual_families: ['AFFILIATED_PRE2020_RAF', 'AFFILIATED_REVISED_RAF', 'AUTONOMOUS_COLLEGE_UNIVERSITY'],
+    metric_type: 'QnM',
+    semantic_concepts: ['online student satisfaction survey', 'teaching learning process', 'sss'],
+    checkpoints: [
+      { checkpoint_id: '2.7.1-CP1', name: 'NAAC Online Student Satisfaction Survey (SSS) Result & Student Database', expected_artifact: 'Official NAAC SSS Score Summary, Verified Student Database & Post-SSS Action Plan', keywords: ['online student satisfaction survey', 'teaching learning process', 'student satisfaction'] }
+    ],
     title: 'Online Student Satisfaction Survey (SSS) on Teaching-Learning Process',
-    requirement_description: 'Online Student Satisfaction Survey regarding teaching learning process.',
-    expected_evidence: 'Student Master Database in NAAC Excel Template (Student ID, Program, Email, Mobile), Internal Survey Analytics, and IQAC Action Taken Reports',
-    evidence_type: 'SSS Database & Analytical Reports',
-    keywords: ['2.7.1', 'online student satisfaction survey', 'teaching learning process', 'sss', 'student database', 'satisfaction survey'],
-    validation_rules: ['Master database of all enrolled students prepared strictly in NAAC prescribed Excel format', 'Active email addresses and mobile numbers validated to ensure high response rates during NAAC online survey'],
-    scoring_weight: 60,
-    gap_conditions: 'Validate and compile the complete institutional Student Master Database in the NAAC prescribed Excel format.',
-    recommendation_template: '• NAAC COMPLIANCE DIRECTIVE: Prepare and validate an institutional Student Master Database containing 100% active student emails and phone numbers in the exact NAAC format.\n• DEPARTMENTAL OPERATIONAL PROTOCOL: Conduct pre-survey student awareness orientations explaining the NAAC SSS 20-question questionnaire and its importance for accreditation.\n• REQUIRED PRIMARY ARTIFACT DOSSIER: Maintain NAAC prescribed student database Excel spreadsheets, internal survey analytics with graphical dashboards, and IQAC Action Taken Reports.\n• DVV & PEER-TEAM DEFENSE: Validate that student database records contain zero invalid/duplicate emails to ensure flawless execution of the automated NAAC online survey.',
+    requirement_description: 'Online student satisfaction survey regarding teaching learning process.',
+    expected_evidence: 'Student Master Database (NAAC Format), Official SSS Score Report & IQAC Follow-up Action Plan',
+    evidence_type: 'SSS Result & Analytical Records',
+    keywords: ['online student satisfaction survey', 'teaching learning process', 'sss'],
+    validation_rules: ['Student satisfaction score recorded and student directory validated'],
+    scoring_weight: 30,
+    gap_conditions: 'Student master contact database or post-SSS feedback action report requires verification.',
+    recommendation_template: 'Archive the verified student database used for SSS alongside IQAC follow-up actions based on survey ratings.',
     mandatory: true,
-    framework_version: 'NAAC Manual (Criterion 2 Teaching-Learning and Evaluation)',
-    what_is_missing_default: 'Authenticated Student Master Database in NAAC Prescribed Excel Format & Internal SSS ATR',
-    why_it_matters_default: 'Highest single-metric weightage in NAAC (60 Marks), evaluating real-time student satisfaction with instructional quality.',
-    what_to_do_default: 'Maintain an error-free student database and conduct internal trial surveys to familiarize students with the NAAC questionnaire.',
-    how_to_verify_default: 'Verify student email/mobile completeness in the master database and review internal survey action taken reports.'
+    framework_version: 'NAAC Manual (Criterion 2 — Teaching-Learning and Evaluation)',
+    what_is_missing_default: 'Authenticated Student SSS Database & Post-Survey IQAC Action Report',
+    why_it_matters_default: 'Directly measures enrolled student satisfaction with teaching-learning quality.',
+    what_to_do_default: 'Maintain verified student email/phone directory and document quality actions taken from SSS ratings.',
+    how_to_verify_default: 'Verify reported SSS score against NAAC portal summary and student contact database.'
   }
 ];
 
@@ -1248,6 +1857,7 @@ export interface MultiAgentPipelineResult {
   institutionName: string;
   subCriterionScope: string;
   frameworkVersion: string;
+  manualProfile?: NAACManualProfile;
   
   // Document Intelligence (Agent 1 & 2)
   documentType: DocumentType;
@@ -1272,6 +1882,12 @@ export interface MultiAgentPipelineResult {
     conflicting: number;
     unverified: number;
     totalCheckpoints: number;
+    verifiedMetrics?: number;
+    partialMetrics?: number;
+    missingMetrics?: number;
+    conflictingMetrics?: number;
+    flaggedMetrics?: number;
+    totalMetrics?: number;
   };
   
   // Verified Conflicts (Agent 6)
@@ -1352,6 +1968,7 @@ export function detectCrossPageContradictions(
   const findings: NumberFinding[] = [];
 
   for (const p of pages) {
+    if (p.criterion === 'ANNEXURE' || p.isDvvDeviationPage) continue;
     const text = p.text;
     if (!text || text.length < 20) continue;
 
@@ -1534,7 +2151,7 @@ export function detectCrossPageContradictions(
     }
   }
 
-  if (affiliatedUniPage && autonomyClaimPage && affiliatedUniPage.page !== autonomyClaimPage.page) {
+    if (affiliatedUniPage && autonomyClaimPage && affiliatedUniPage.page !== autonomyClaimPage.page) {
     conflicts.push({
       id: baseConflictId + conflicts.length + 1,
       sub_criterion: '1.1',
@@ -1547,6 +2164,56 @@ export function detectCrossPageContradictions(
       severity: 'High',
       created_at: new Date().toISOString()
     });
+  }
+
+  // C. NAAC Annexure Section 6 — DVV Pre-vs-Post Metrics Level Deviations (Criteria 1 & 2)
+  const dvvPages = pages.filter(p => p.isDvvDeviationPage || (p.criterion === 'ANNEXURE' && /metrics level deviations|answer before dvv|answer after dvv/i.test(p.text)));
+  const mergedDvvText = dvvPages.map(p => `[DVV_PAGE_${p.pageNumber}]\n${p.text}`).join('\n');
+  const seenDvvMetrics = new Set<string>();
+  const dvvBlockRegex = /(?<![\d.])(1\.[1-4]\.[1-9]|2\.[1-7]\.[1-9])(?![\d.])([\s\S]{0,1600}?)(?=(?<![\d.])(?:[1-7]\.[1-9]\.[1-9])(?![\d.])|$)/g;
+
+  let match: RegExpExecArray | null;
+  while ((match = dvvBlockRegex.exec(mergedDvvText)) !== null) {
+    const mId = match[1];
+    const block = match[2] || '';
+    if (seenDvvMetrics.has(mId)) continue;
+    if (!/answer\s+before\s+dvv/i.test(block) || !/answer\s+after\s+dvv/i.test(block)) continue;
+
+    // Identify nearest preceding page tag
+    const precedingSlice = mergedDvvText.slice(0, match.index);
+    const pageTagMatches = Array.from(precedingSlice.matchAll(/\[DVV_PAGE_(\d+)\]/g));
+    const pageNum = pageTagMatches.length > 0 ? Number(pageTagMatches[pageTagMatches.length - 1][1]) : (dvvPages[0]?.pageNumber || 1);
+
+    const beforePart = block.match(/answer\s+before\s+dvv\s+verification\s*[:\s]*([\s\S]{1,220}?)(?=answer\s+after\s+dvv)/i)?.[1] || '';
+    const afterPart = block.match(/answer\s+after\s+dvv\s+verification\s*[:\s]*([\s\S]{1,220}?)(?=remark|$|\d\.\d\.\d\.)/i)?.[1] || '';
+
+    const beforeNums = (beforePart.replace(/\b20\d\d\s*[-–]\s*\d{2}\b/g, ' ').match(/\b\d+(?:\.\d+)?\b/g) || []).map(Number);
+    const afterNums = (afterPart.replace(/\b20\d\d\s*[-–]\s*\d{2}\b/g, ' ').match(/\b\d+(?:\.\d+)?\b/g) || []).map(Number);
+
+    if (beforeNums.length === 0 || afterNums.length === 0) continue;
+    const beforeSum = beforeNums.reduce((a, b) => a + b, 0);
+    const afterSum = afterNums.reduce((a, b) => a + b, 0);
+    const diffRatio = Math.abs(beforeSum - afterSum) / Math.max(1, Math.max(beforeSum, afterSum));
+
+    // Flag significant DVV deviations (>= 15% divergence or DVV reduction to 0)
+    if ((beforeSum > 0 && afterSum === 0) || diffRatio >= 0.15) {
+      seenDvvMetrics.add(mId);
+      const beforeDisplay = beforeNums.join(', ');
+      const afterDisplay = afterNums.join(', ');
+      const subCrit = mId.split('.').slice(0, 2).join('.');
+      conflicts.push({
+        id: baseConflictId + conflicts.length + 1,
+        sub_criterion: subCrit,
+        metric_id: mId,
+        conflict_title: `DVV Claim Discrepancy: Pre-vs-Post Deviation in Metric ${mId} (Annexure Page ${pageNum})`,
+        description: `SSR Annexure (Page ${pageNum}) documents that initial HEI input (${beforeDisplay}) differed materially from DVV-accepted figures (${afterDisplay}).`,
+        conflicting_documents: `${filename} (QIF Metric ${mId} vs Annexure DVV Deviation Page ${pageNum})`,
+        discrepancy_details: `Pre-DVV input (${beforeDisplay}) was revised post-DVV (${afterDisplay}); reconciled primary supporting registers must accompany final DVV tables.`,
+        status: 'Open',
+        severity: afterSum === 0 || diffRatio >= 0.4 ? 'High' : 'Medium',
+        created_at: new Date().toISOString()
+      });
+    }
   }
 
   return conflicts;
@@ -1571,19 +2238,16 @@ export function extractMetricDocumentInsights(
 
   // 1. Percentage / Count stats (e.g. for 1.3.2, 1.1.2, 1.2.2)
   let specificStats: string | undefined;
-  if (metricId === '1.3.2' || metricId === '1.2.2') {
+  const responseMatch = combined.match(/Response\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);
+  if (responseMatch) {
+    specificStats = `reported value ${responseMatch[1]}`;
+  } else if (metricId === '1.3.2' || metricId === '1.3.3' || metricId === '1.2.2' || metricId === '2.6.2' || metricId === '2.6.3') {
     const pctMatch = combined.match(/(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:of\s+students|students|enrolled)?/i);
-    const countMatch = combined.match(/(?:number\s+of\s+students|total\s+students|students\s+undertaking[^\d]{1,25}|enrolled[^\d]{1,25})[:\s]+(\d{2,5})/i);
-    if (pctMatch && countMatch) {
-      specificStats = `${pctMatch[1]}% (${countMatch[1]} students)`;
-    } else if (pctMatch) {
-      specificStats = `${pctMatch[1]}% of students`;
-    } else if (countMatch) {
-      specificStats = `${countMatch[1]} students`;
+    if (pctMatch) {
+      specificStats = `${pctMatch[1]}%`;
     }
   } else if (metricId === '1.1.2') {
-    const revMatch = combined.match(/(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:syllabus\s+revision|revision|courses\s+revised)/i) ||
-                     combined.match(/(?:syllabus\s+revision|revision\s+carried\s+out|revised\s+courses)[^\d]{1,20}(\d{1,2}(?:\.\d{1,2})?)\s*%/i);
+    const revMatch = combined.match(/(\d{1,2}(?:\.\d{1,2})?)\s*%\s*(?:syllabus\s+revision|revision|courses\s+revised)/i);
     if (revMatch) {
       specificStats = `${revMatch[1]}% revision`;
     }
@@ -1622,6 +2286,487 @@ export function extractMetricDocumentInsights(
   return { specificStats, specificModules, specificStakeholders, specificUrl };
 }
 
+function restoreNaacAcronyms(text: string): string {
+  const preserveTokens: Array<[RegExp, string]> = [
+    [/\bnaac\b/gi, 'NAAC'],
+    [/\bssr\b/gi, 'SSR'],
+    [/\bqif\b/gi, 'QIF'],
+    [/\bdvv\b/gi, 'DVV'],
+    [/\bcbcs\b/gi, 'CBCS'],
+    [/\bict\b/gi, 'ICT'],
+    [/\blms\b/gi, 'LMS'],
+    [/\bpos\b/gi, 'POs'],
+    [/\bpsos\b/gi, 'PSOs'],
+    [/\bcos\b/gi, 'COs'],
+    [/\bpo-pso-co\b/gi, 'PO-PSO-CO'],
+    [/\bpo\b/gi, 'PO'],
+    [/\bpso\b/gi, 'PSO'],
+    [/\bph\.?\s*d\b\.?/gi, 'Ph.D.'],
+    [/\bnet\b/gi, 'NET'],
+    [/\bslet\b/gi, 'SLET'],
+    [/\bset\b/gi, 'SET'],
+    [/\bcie\b/gi, 'CIE'],
+    [/\bsss\b/gi, 'SSS'],
+    [/\bbos\b/gi, 'BoS'],
+    [/\batr\b/gi, 'ATR'],
+    [/\baicte\b/gi, 'AICTE'],
+    [/\bugc\b/gi, 'UGC'],
+    [/\bmoocs\b/gi, 'MOOCs'],
+    [/\bswayam\b/gi, 'SWAYAM'],
+    [/\bnptel\b/gi, 'NPTEL'],
+    [/\biqac\b/gi, 'IQAC'],
+    [/\biedc\b/gi, 'IEDC'],
+    [/\bdivyangjan\b/gi, 'Divyangjan'],
+    [/\bobe\b/gi, 'OBE'],
+    [/\bsc\/st\/obc\b/gi, 'SC/ST/OBC'],
+    [/\be-learning\b/gi, 'e-learning'],
+    [/\baction taken report\b/gi, 'Action Taken Report'],
+    [/\bstudent satisfaction survey\b/gi, 'Student Satisfaction Survey']
+  ];
+  let out = text;
+  for (const [rx, rep] of preserveTokens) {
+    out = out.replace(rx, rep);
+  }
+  return out;
+}
+
+function trimTrailingConnectors(text: string): string {
+  return text
+    .replace(/(?:\s+(?:in|of|for|on|with|to|from|by|at|and|or|the|a|an|across|during|including|&|\/))+$/i, '')
+    .trim();
+}
+
+function humanizeArtifactPhrase(rawArtifact: string): string {
+  let cleaned = String(rawArtifact || 'supporting records')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/\s*\/\s*dvv reconciliation(?:\s+record)?/gi, '')
+    .replace(/\s+supporting dvv totals/gi, '')
+    .replace(/\blive website hosting link\b/gi, 'institutional website link')
+    .replace(/^(?:certified|official|authenticated|signed|documented|principal-certified)\s+(?:year-wise\s+|list\s+of\s+)?/i, '')
+    .replace(/^master list of\b/i, 'lists of');
+
+  const parts = cleaned
+    .split(/\s*[;,]\s*/)
+    .map(p => p.replace(/\s*&\s*/g, ' and ').replace(/\s+/g, ' ').trim())
+    .filter(p => p.length >= 4);
+
+  let chosen = parts[0] || 'supporting records';
+  if (parts.length > 1) {
+    const second = parts[1].replace(/^(?:and|or)\s+/i, '').trim();
+    const candidate = chosen.includes(' and ')
+      ? `${chosen.replace(/\s+and\s+/g, ', ')}, and ${second}`
+      : `${chosen} and ${second}`;
+    // Only append a second item when the full second item fits cleanly without truncating
+    if (candidate.length <= 82) {
+      chosen = candidate;
+    }
+  }
+
+  chosen = restoreNaacAcronyms(trimTrailingConnectors(chosen));
+  if (!chosen || chosen.length < 4) return 'supporting records';
+  return chosen;
+}
+
+function humanizeMetricTopic(title: string): string {
+  let clean = String(title || 'this metric')
+    .replace(/\([^)]*\)/g, '')
+    .toLowerCase()
+    .replace(/\s+-\s+/g, '-')
+    .replace(/\s*\/\s*/g, ' / ')
+    .replace(/\s*&\s*/g, ' and ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^(?:average\s+percentage\s+of|percentage\s+of|number\s+of|ratio\s+of|integration\s+of|assessment\s+of|reforms\s+in|mechanism\s+(?:of|to\s+deal\s+with)|institutional\s+adherence\s+to|institutional\s+efforts\s+towards)\s+/i, '')
+    .replace(/^programs\s+in\s+which\s+choice\s+based\s+credit\s+system.*$/i, 'CBCS and elective course implementation')
+    .replace(/\s+out\s+of\s+(?:the\s+)?total\s+number\s+of\s+courses.*$/i, '')
+    .replace(/\s+(?:offered|conducted)\s+during\s+(?:the\s+)?last\s+(?:five|5)\s+years$/i, '')
+    .replace(/\s+during\s+(?:the\s+)?last\s+(?:five|5)\s+years$/i, '')
+    .replace(/\s+available\s+on\s+institutional\s+website$/i, '')
+    .replace(/\s+stated,?\s+displayed\s+(?:and|&)\s+communicated$/i, '')
+    .replace(/\s+evaluated\s+by\s+(?:the\s+)?institution$/i, '')
+    .replace(/\s+in\s+the\s+same\s+institution$/i, '')
+    .replace(/\s+for\s+(?:the\s+)?conduct\s+of\s+cie$/i, ' for CIE')
+    .replace(/\s+at\s+institutional\s+level$/i, '')
+    .replace(/\s+imparting\s+transferable\s+and\s+life\s+skills\s+offered$/i, ' imparting transferable and life skills')
+    .replace(/\bfrom\s+other\s+states\s+against\s+sanctioned\s+posts\b/i, 'from other states')
+    .replace(/\bon\s+teaching-learning\s+process$/i, '')
+    .replace(/\bstudent-full-time teacher ratio\b/i, 'student-to-full-time teacher ratio')
+    .replace(/\bexamination\s+related\s+grievances\b/i, 'examination-related grievances')
+    .replace(/\bprogram\s+specific\s+outcomes\b/i, 'program-specific outcomes')
+    .trim();
+
+  if (!clean || clean.length < 5) {
+    clean = String(title || 'this metric').replace(/\([^)]*\)/g, '').toLowerCase().trim();
+  }
+  clean = restoreNaacAcronyms(clean);
+  if (clean.length > 88) {
+    const sliced = clean.slice(0, 88).replace(/\s+\S*$/, '');
+    clean = trimTrailingConnectors(sliced) || clean.slice(0, 88);
+  }
+  return trimTrailingConnectors(clean);
+}
+
+export function buildConciseMetricRecommendation(params: {
+  metricId: string;
+  metricType?: string;
+  title: string;
+  expectedEvidence: string;
+  status: string;
+  pageNumber?: number | null;
+  pageDisplay?: string;
+  extractedNumbers?: string[];
+  conflictDescription?: string;
+  semanticMismatch?: boolean;
+  manualUnconfirmed?: boolean;
+  externalArtifactOnly?: boolean;
+  isZeroReported?: boolean;
+  isQuestionOnly?: boolean;
+  ocrApplied?: boolean;
+}): string {
+  const topic = humanizeMetricTopic(params.title);
+  const artifact = humanizeArtifactPhrase(params.expectedEvidence);
+  const pageNote = params.pageNumber && params.pageNumber > 0
+    ? ` on Page ${params.pageNumber}`
+    : (params.pageDisplay && params.pageDisplay !== 'Not found' ? ` on ${params.pageDisplay}` : '');
+  const nums = (params.extractedNumbers || []).filter(n => !/^\d{4}$/.test(n) && !/^0{2,}$/.test(n) && Number(n) !== 0);
+  const showReportedNumber = params.metricType !== 'QlM' && params.metricId !== '1.4.1' && params.metricId !== '1.4.2';
+  const valNote = showReportedNumber && nums.length > 0 ? ` (reported ${nums[0]})` : '';
+  const ocrSuffix = params.ocrApplied ? ' Verify OCR text against the original scan.' : '';
+
+  let sentence = '';
+
+  if (params.status === 'DEMONSTRATION_ONLY') {
+    sentence = `Replace sample text with authentic ${artifact} for ${topic}. Upload dated, approved records covering the assessment period.`;
+  } else if (params.semanticMismatch || params.status === 'FLAGGED') {
+    sentence = `Confirm the applicable NAAC definition for ${topic} against the extracted text${pageNote}. Submit aligned ${artifact} before completing verification.`;
+  } else if (params.manualUnconfirmed || params.status === 'REVIEW_REQUIRED') {
+    sentence = `Confirm the applicable NAAC manual edition for ${topic} and review the extracted response${pageNote}. Provide signed ${artifact} to proceed.`;
+  } else if (params.status === 'CONFLICTING') {
+    const dvvMatch = (params.conflictDescription || '').match(/Pre-DVV\s+input\s+\(([^)]+)\)\s+was\s+revised\s+post-DVV\s+\(([^)]+)\)/i);
+    if (dvvMatch && dvvMatch[1].length <= 24 && dvvMatch[2].length <= 24) {
+      sentence = `Review the pre- and post-DVV figures (${dvvMatch[1]} vs ${dvvMatch[2]}) for ${topic}. Upload signed ${artifact} confirming the authoritative count.`;
+    } else if (dvvMatch) {
+      sentence = `Reconcile the pre- and post-DVV discrepancies reported for ${topic}. Upload signed ${artifact} confirming the authoritative count.`;
+    } else {
+      sentence = `Reconcile the conflicting ${topic} figures cited in the document${pageNote}. Provide signed ${artifact} confirming accurate totals for the assessment period.`;
+    }
+  } else if (params.status === 'VERIFIED') {
+    sentence = `Maintain the verified ${artifact} for ${topic} in the departmental archive. Review and update these records each semester for ongoing compliance.`;
+  } else if (params.status === 'PARTIALLY_VERIFIED') {
+    if (params.isZeroReported) {
+      sentence = `Confirm the zero count reported for ${topic}${pageNote}. Provide signed ${artifact} or an official nil declaration for the assessment period.`;
+    } else if (params.externalArtifactOnly) {
+      sentence = `Verify the SSR response${valNote} for ${topic}${pageNote}. Upload the referenced ${artifact} to complete evidence verification.`;
+    } else {
+      sentence = `Verify the documented SSR response${valNote} for ${topic}${pageNote} using official ${artifact}. Upload signed supporting records covering the assessment period.`;
+    }
+  } else if (params.isQuestionOnly) {
+    sentence = `Provide the institutional response and signed ${artifact} for ${topic}, as only the metric heading appeared${pageNote}. Ensure dates match the assessment period.`;
+  } else {
+    sentence = `Provide signed ${artifact} for ${topic}, which could not be located in this PDF. Include the relevant academic period and approval details.`;
+  }
+
+  return `${sentence}${ocrSuffix}`.replace(/\s+/g, ' ').trim();
+}
+
+const VERSION_DIVERGENT_METRICS = new Set([
+  '1.1.2', '1.1.3', '1.2.1', '1.2.2', '1.2.3', '1.3.2', '1.3.3', '1.4.1', '1.4.2',
+  '2.1.1', '2.1.2', '2.1.3', '2.2.3', '2.3.3', '2.3.4', '2.4.4', '2.4.5', '2.5.1', '2.5.2', '2.5.3', '2.5.4', '2.6.1', '2.6.2', '2.6.3'
+]);
+
+interface IsolatedMetricExtraction {
+  page: ExtractedPage;
+  rawSlice: string;
+  verbatimPageQuote: string;
+  metricQuestion: string;
+  institutionalResponse: string;
+  extractedNumbers: string[];
+  hasHeaderMatch: boolean;
+  hasSubstantiveResponse: boolean;
+  isEmptyQuestionOnly: boolean;
+  isZeroReported: boolean;
+  externalArtifactOnly: boolean;
+  hasInlinePrimaryArtifact: boolean;
+  hasNegativeIndicator: boolean;
+}
+
+function stripSsrFooterAndFileDesc(raw: string): string {
+  return (raw || '')
+    .replace(/\bPage\s+\d+\/\d+\s+\d{2}-\d{2}-\d{4}\s+\d{2}:\d{2}:\d{2}/gi, ' ')
+    .replace(/^.*?\bSelf\s*Study\s*Report\s+of\s+[^\r\n]{3,90}/gim, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractIsolatedMetricSection(
+  metricId: string,
+  candidatePages: ExtractedPage[],
+  allPages: ExtractedPage[],
+  keywords: string[]
+): IsolatedMetricExtraction | null {
+  const esc = metricId.replace(/\./g, '\\.');
+  const exactLineRegex = new RegExp(`(?:^|\\n)\\s*${esc}(?!\\.[\\d])(?:\\s|$)`);
+  const exactRegex = new RegExp(`(?<![\\d.])${esc}(?![\\d.])`);
+
+  // Filter strictly non-Annexure QIF/evidence pages first
+  const primaryPages = candidatePages.filter(p => p.criterion !== 'ANNEXURE' && !p.isDvvDeviationPage);
+
+  const headerPage =
+    primaryPages.find(p => exactLineRegex.test(p.text)) ||
+    primaryPages.find(p => p.metricHeaders?.includes(metricId) || exactRegex.test(p.text));
+
+  if (headerPage) {
+    const pText = headerPage.text;
+    const matchIdx = pText.search(exactLineRegex) !== -1
+      ? Math.max(0, pText.search(exactLineRegex))
+      : Math.max(0, pText.search(exactRegex));
+
+    const tailText = pText.slice(matchIdx);
+    // Stop cleanly before the NEXT top-level NAAC metric boundary (1.x.x or 2.x.x..7.x.x, ignoring sub-rows like 1.2.1.1)
+    const afterHeaderOffset = metricId.length + 6;
+    const nextMetricRx = /(?<![\d.])(?:[1-7]\.[1-9]\.[1-9])(?![\d.])/g;
+    nextMetricRx.lastIndex = afterHeaderOffset;
+    let sliceEnd = tailText.length;
+    let nextMatch: RegExpExecArray | null;
+    while ((nextMatch = nextMetricRx.exec(tailText)) !== null) {
+      if (nextMatch[0] !== metricId) {
+        sliceEnd = nextMatch.index;
+        break;
+      }
+    }
+
+    const rawSinglePageSlice = tailText.slice(0, sliceEnd).trim();
+    // Create strictly verbatim normalized quote from headerPage ONLY (guaranteed to pass HardVerifiedGate Rule 8!)
+    const footerCutIdx = rawSinglePageSlice.search(/\bPage\s+\d+\/\d+\s+\d{2}-\d{2}-\d{4}/i);
+    const trimmedForVerbatim = (footerCutIdx > 40 ? rawSinglePageSlice.slice(0, footerCutIdx) : rawSinglePageSlice)
+      .replace(/\s+/g, ' ')
+      .trim();
+    const verbatimPageQuote = trimmedForVerbatim.length > 480
+      ? trimmedForVerbatim.slice(0, 480).replace(/\s+\S*$/, '')
+      : trimmedForVerbatim;
+
+    // Look ahead up to 2 sequential pages until the next metric boundary or View Document / File Description
+    let combinedContext = rawSinglePageSlice;
+    let foundNextMetricOrViewDoc = sliceEnd < tailText.length || /View\s+Document|Upload\s+Supporting\s+Document/i.test(rawSinglePageSlice);
+    for (let offset = 1; offset <= 2 && !foundNextMetricOrViewDoc; offset++) {
+      const seqPage = allPages.find(p => p.pageNumber === headerPage.pageNumber + offset && p.criterion !== 'ANNEXURE' && !p.isDvvDeviationPage);
+      if (!seqPage) break;
+      const nText = seqPage.text;
+      const nStop = nText.search(/(?<![\d.])(?:[1-7]\.[1-9]\.[1-9])(?![\d.])|Criterion\s+[1-7]\b/i);
+      const cont = (nStop >= 0 ? nText.slice(0, nStop) : nText).trim();
+      if (cont.length > 0) {
+        combinedContext = `${combinedContext}\n${cont}`;
+      }
+      if (nStop >= 0 || /View\s+Document|Upload\s+Supporting\s+Document/i.test(cont)) {
+        foundNextMetricOrViewDoc = true;
+      }
+    }
+
+    const cleanContext = stripSsrFooterAndFileDesc(combinedContext);
+    const respSplit = /Response\s*:\s*/i.exec(cleanContext);
+    let metricQuestion = cleanContext;
+    let institutionalResponse = '';
+    if (respSplit) {
+      metricQuestion = cleanContext.slice(0, respSplit.index).replace(exactRegex, '').trim();
+      institutionalResponse = cleanContext.slice(respSplit.index + respSplit[0].length)
+        .replace(/File\s+Description\s+Document[\s\S]*/i, '')
+        .replace(/View\s+Document/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    } else {
+      metricQuestion = cleanContext
+        .replace(exactRegex, '')
+        .replace(/File\s+Description\s+Document[\s\S]*/i, '')
+        .slice(0, 220)
+        .trim();
+    }
+
+    const hasResponseLabel = Boolean(respSplit);
+    const cleanedRespNoIds = institutionalResponse
+      .replace(/\b(?:1\.[1-4]\.[1-9]\.\d+|2\.[1-7]\.[1-9]\.\d+)\b/g, ' ')
+      .replace(/\b20\d\d\s*[-–]\s*\d{2}\b/g, ' ');
+    const extractedNumbers = Array.from(new Set(cleanedRespNoIds.match(/\b\d+(?:\.\d+)?\b/g) || [])).slice(0, 8);
+    const isZeroReported = /^(?:0(?:\.0+)?|nil|none)\b/i.test(institutionalResponse.trim()) &&
+      !/[1-9]\d*/.test(institutionalResponse.replace(/\b20\d\d\s*[-–]\s*\d{2}\b/g, '').replace(/\b\d\.\d\.\d(?:\.\d)?\b/g, ''));
+
+    const isEmptyQuestionOnly = hasResponseLabel
+      ? (institutionalResponse.replace(/[^\w]/g, '').length === 0)
+      : (cleanContext.length < metricQuestion.length + 35);
+
+    const hasSubstantiveResponse = !isEmptyQuestionOnly && (institutionalResponse.length >= 1 || extractedNumbers.length > 0);
+    const hasViewDocRef = /View\s+Document|Upload\s+Supporting\s+Document|File\s+Description\s+Document/i.test(combinedContext);
+    const hasPrimarySignals = /\b(resolution\s*no\.?|minutes\s+of\s+(?:the\s+)?meeting|circular\s*no\.?|order\s*no\.?|notification\s+no\.?|signed\s+by|attested\s+by|dated\s*\d{1,2}[-/]\d{1,2}[-/]\d{2,4}|appendix\s+enclosed|certificate\s+attached)\b/i.test(cleanContext);
+
+    const externalArtifactOnly = hasViewDocRef && !hasPrimarySignals;
+    const hasInlinePrimaryArtifact = !externalArtifactOnly && !isEmptyQuestionOnly && !isZeroReported && hasPrimarySignals;
+
+    const hasNegativeIndicator = /\b(not applicable|no revision carried out|no feedback collected)\b/i.test(institutionalResponse);
+
+    return {
+      page: headerPage,
+      rawSlice: rawSinglePageSlice,
+      verbatimPageQuote,
+      metricQuestion,
+      institutionalResponse: isEmptyQuestionOnly ? '' : institutionalResponse.slice(0, 420),
+      extractedNumbers,
+      hasHeaderMatch: true,
+      hasSubstantiveResponse,
+      isEmptyQuestionOnly,
+      isZeroReported,
+      externalArtifactOnly,
+      hasInlinePrimaryArtifact,
+      hasNegativeIndicator
+    };
+  }
+
+  // Fallback for standalone documents (BoS minutes, Feedback ATR, Curriculum policy) without explicit QIF numbers
+  let bestPage: ExtractedPage | null = null;
+  let bestHits = 0;
+  for (const p of primaryPages) {
+    const pLower = p.text.toLowerCase();
+    const domainKeywords = keywords.filter(k => !/^\d+\.\d+\.\d+$/.test(k.trim()));
+    const hits = domainKeywords.filter(k => pLower.includes(k.toLowerCase())).length;
+    if (hits > bestHits) {
+      bestHits = hits;
+      bestPage = p;
+    }
+  }
+
+  if (!bestPage || bestHits < 2) return null;
+
+  const pText = bestPage.text;
+  const domainKws = keywords.filter(k => !/^\d+\.\d+\.\d+$/.test(k.trim()));
+  const firstKw = domainKws.find(k => pText.toLowerCase().includes(k.toLowerCase())) || '';
+  const idx = firstKw ? pText.toLowerCase().indexOf(firstKw.toLowerCase()) : 0;
+  const start = Math.max(0, idx - 60);
+  const rawSlice = pText.slice(start, Math.min(pText.length, start + 360)).replace(/\s+/g, ' ').trim();
+  const hasViewDocRef = /View\s+Document|Upload\s+Supporting\s+Document/i.test(pText);
+  const hasPrimarySignals = /\b(resolution|minutes|circular|order|signed|dated|certificate|roster|matrix|gazette|approval|committee|record|policy)\b/i.test(rawSlice);
+  const externalArtifactOnly = hasViewDocRef && !hasPrimarySignals;
+
+  return {
+    page: bestPage,
+    rawSlice,
+    verbatimPageQuote: rawSlice.slice(0, 320),
+    metricQuestion: '',
+    institutionalResponse: rawSlice,
+    extractedNumbers: Array.from(new Set(rawSlice.match(/\b\d+(?:\.\d+)?%?\b/g) || [])).slice(0, 6),
+    hasHeaderMatch: false,
+    hasSubstantiveResponse: true,
+    isEmptyQuestionOnly: false,
+    isZeroReported: false,
+    externalArtifactOnly,
+    hasInlinePrimaryArtifact: hasPrimarySignals && bestHits >= 2 && !externalArtifactOnly,
+    hasNegativeIndicator: /\b(not applicable|no revision carried out|no feedback collected)\b/i.test(pText)
+  };
+}
+
+function evaluateSemanticAlignment(
+  item: CriterionKnowledgeMetric,
+  extraction: IsolatedMetricExtraction
+): {
+  semanticRatio: number;
+  keywordRatio: number;
+  matchedConcepts: string[];
+  matchedMismatch: string[];
+  semanticMismatch: boolean;
+} {
+  const compareText = `${extraction.metricQuestion} ${extraction.institutionalResponse} ${extraction.verbatimPageQuote}`.toLowerCase();
+  const concepts = item.semantic_concepts && item.semantic_concepts.length > 0 ? item.semantic_concepts : item.keywords;
+  const matchedConcepts = concepts.filter(c => compareText.includes(c.toLowerCase()));
+  const semanticRatio = concepts.length > 0 ? matchedConcepts.length / concepts.length : 0;
+
+  const domainKws = item.keywords.filter(k => !/^\d+\.\d+\.\d+$/.test(k.trim()));
+  const matchedKws = domainKws.filter(k => compareText.includes(k.toLowerCase()));
+  const keywordRatio = domainKws.length > 0 ? matchedKws.length / domainKws.length : 0;
+
+  const mismatchList = item.mismatch_concepts || [];
+  const matchedMismatch = mismatchList.filter(mc => compareText.includes(mc.toLowerCase()));
+
+  // Flag semantic mismatch if conflicting definition cues appear without positive concept match,
+  // OR if a QIF heading exists on the page but zero domain semantic concepts & low keyword relevance align.
+  const semanticMismatch =
+    (matchedMismatch.length > 0 && semanticRatio < 0.5) ||
+    (extraction.rawSlice.length >= 25 && matchedConcepts.length === 0 && keywordRatio < 0.25);
+
+  return { semanticRatio, keywordRatio, matchedConcepts, matchedMismatch, semanticMismatch };
+}
+
+function computeMetricConfidence(params: {
+  found: boolean;
+  isDemo: boolean;
+  semanticMismatch: boolean;
+  manualConfirmed: boolean;
+  isEmptyQuestionOnly: boolean;
+  isZeroReported: boolean;
+  semanticRatio: number;
+  keywordRatio: number;
+  hasHeaderMatch: boolean;
+  hasSubstantiveResponse: boolean;
+  hasQuantitativeOrDatedProof: boolean;
+  citationVerified: boolean;
+  externalArtifactOnly: boolean;
+  hasPrimaryArtifact: boolean;
+  hasConflict: boolean;
+  pageOcrConfidence: number;
+}): { confidence: number | null; breakdown: string } {
+  if (!params.found || params.isEmptyQuestionOnly) {
+    return {
+      confidence: null,
+      breakdown: 'Unavailable — no verifiable institutional response extracted for this metric.'
+    };
+  }
+  if (params.isDemo) {
+    return {
+      confidence: 0,
+      breakdown: '0% — Demonstration/synthetic document cannot yield operational confidence.'
+    };
+  }
+
+  const semanticPts = Math.round(Math.min(30, (params.semanticRatio * 0.7 + params.keywordRatio * 0.3) * 35));
+  const responsePts =
+    (params.hasHeaderMatch ? 8 : 3) +
+    (params.hasSubstantiveResponse ? 10 : 0) +
+    (params.hasQuantitativeOrDatedProof ? 7 : 0);
+  const citationPts =
+    (params.citationVerified ? 14 : 0) +
+    (params.hasPrimaryArtifact ? 6 : (params.externalArtifactOnly ? 1 : 0));
+  const extractionPts = Math.round((Math.max(0, Math.min(100, params.pageOcrConfidence)) / 100) * 15);
+  const artifactPts = (params.hasPrimaryArtifact && !params.externalArtifactOnly)
+    ? 10
+    : (params.hasQuantitativeOrDatedProof && !params.externalArtifactOnly ? 5 : 0);
+
+  let score = semanticPts + responsePts + citationPts + extractionPts + artifactPts;
+  const penalties: string[] = [];
+
+  if (params.isZeroReported) {
+    score -= 15;
+    penalties.push('zero-reported (-15)');
+  }
+  if (params.hasConflict) {
+    score -= 18;
+    penalties.push('conflict/DVV deviation (-18)');
+  }
+  if (!params.manualConfirmed) {
+    score = Math.min(score, 48);
+    penalties.push('unconfirmed manual cap (<=48)');
+  }
+  if (params.semanticMismatch) {
+    score = Math.min(score, 36);
+    penalties.push('semantic mismatch cap (<=36)');
+  }
+
+  const bounded = Math.max(12, Math.min(98, Math.round(score)));
+  const penaltyNote = penalties.length > 0 ? `; penalties: ${penalties.join(', ')}` : '';
+  return {
+    confidence: bounded,
+    breakdown: `Evidence Grounding Confidence Index: Semantic(${semanticPts}/30) + Response(${responsePts}/25) + Citation(${citationPts}/20) + Extraction(${extractionPts}/15) + Artifact(${artifactPts}/10)${penaltyNote}`
+  };
+}
+
 /**
  * LangGraph State Schema for the 10-Agent NAAC Audit Pipeline
  * Orchestrates intake/OCR, scope selection, grounded extraction, conflict audit,
@@ -1634,6 +2779,10 @@ const PipelineGraphAnnotation = Annotation.Root({
   isDemo: Annotation<boolean>,
   totalPages: Annotation<number>,
   frameworkVersion: Annotation<string>,
+  manualProfile: Annotation<NAACManualProfile | null>({
+    reducer: (_prev, next) => next,
+    default: () => null
+  }),
   unsupportedResult: Annotation<MultiAgentPipelineResult | null>({
     reducer: (_prev, next) => next,
     default: () => null
@@ -1721,6 +2870,12 @@ const PipelineGraphAnnotation = Annotation.Root({
     missingCount: number;
     conflictingCount: number;
     unverifiedDocCount: number;
+    verifiedMetrics: number;
+    partialMetrics: number;
+    missingMetrics: number;
+    conflictingMetrics: number;
+    flaggedMetrics: number;
+    totalMetrics: number;
   }>({
     reducer: (_prev, next) => next,
     default: () => ({
@@ -1729,7 +2884,13 @@ const PipelineGraphAnnotation = Annotation.Root({
       partialCount: 0,
       missingCount: 0,
       conflictingCount: 0,
-      unverifiedDocCount: 0
+      unverifiedDocCount: 0,
+      verifiedMetrics: 0,
+      partialMetrics: 0,
+      missingMetrics: 0,
+      conflictingMetrics: 0,
+      flaggedMetrics: 0,
+      totalMetrics: 0
     })
   }),
   finalResult: Annotation<MultiAgentPipelineResult | null>({
@@ -1749,7 +2910,7 @@ const MAX_QUOTE_REPAIR_RETRIES = 2;
 function intakeAndOcrAgentNode(state: PipelineGraphState) {
   const { analysis, targetSubCriterion, docRecord, totalPages, frameworkVersion } = state;
 
-  // Update docRecord dynamic intake metadata
+  // Update docRecord dynamic intake metadata & analysis version
   docRecord.page_count = totalPages;
   docRecord.text_pages_count = analysis.textPagesCount;
   docRecord.ocr_pages_count = analysis.ocrPagesCount;
@@ -1766,6 +2927,8 @@ function intakeAndOcrAgentNode(state: PipelineGraphState) {
   docRecord.relevant_pages = analysis.relevantPages;
   docRecord.ignored_pages = analysis.ignoredPages;
   docRecord.page_rankings = analysis.pageRelevanceMap;
+  (docRecord as any).text_quality_breakdown = analysis.textQualityBreakdown;
+  (docRecord as any).analysis_version = new Date().toISOString();
 
   // -------------------------------------------------------------
   // AGENT 1 & 2: DOCUMENT CLASSIFIER & QUALITY/OCR DECISION AGENT
@@ -1909,17 +3072,9 @@ function scopeAndExtractAgentNode(state: PipelineGraphState) {
   });
 
   const evaluatedSubCriteria: { [subCrit: string]: boolean } = {
-    '1.1': false,
-    '1.2': false,
-    '1.3': false,
-    '1.4': false,
-    '2.1': false,
-    '2.2': false,
-    '2.3': false,
-    '2.4': false,
-    '2.5': false,
-    '2.6': false,
-    '2.7': false
+    '1.1': false, '1.2': false, '1.3': false, '1.4': false,
+    '2.1': false, '2.2': false, '2.3': false, '2.4': false,
+    '2.5': false, '2.6': false, '2.7': false
   };
 
   if (targetSubCriterion === 'All' || !targetSubCriterion) {
@@ -1928,28 +3083,17 @@ function scopeAndExtractAgentNode(state: PipelineGraphState) {
     evaluatedSubCriteria[targetSubCriterion] = true;
   }
 
-  // Detect NAAC Manual Type (Affiliated UG/PG College vs Autonomous/University)
-  const detectedManual = detectNaacManualType(analysis.extractedFullText, analysis.pages);
-  const targetKB = (targetSubCriterion && targetSubCriterion.startsWith('2.'))
-    ? CRITERION_2_KNOWLEDGE_BASE
-    : (targetSubCriterion && targetSubCriterion.startsWith('1.')
-        ? CRITERION_1_KNOWLEDGE_BASE
-        : ALL_CRITERIA_KNOWLEDGE_BASE);
+  // Detect NAAC Manual Version & Institution Category
+  const manualProfile = detectNaacManualProfile(analysis.extractedFullText, analysis.pages);
+  (docRecord as any).manual_family = manualProfile.manualFamily;
+  (docRecord as any).manual_version_label = manualProfile.manualVersionLabel;
+  (docRecord as any).institution_category = manualProfile.institutionCategory;
+  (docRecord as any).requires_manual_confirmation = manualProfile.requiresManualConfirmation;
 
-  const manualFilteredKB = targetKB.filter(k => {
-    if (detectedManual === 'AFFILIATED_UG_PG_COLLEGE') {
-      return k.manual_type === 'AFFILIATED' || k.manual_type === 'BOTH' || !k.manual_type;
-    } else {
-      return k.manual_type === 'AUTONOMOUS' || k.manual_type === 'BOTH' || !k.manual_type;
-    }
-  });
-
-  const scopedKnowledgeBase = (targetSubCriterion && targetSubCriterion !== 'All')
-    ? manualFilteredKB.filter(k => k.sub_criterion === targetSubCriterion)
-    : manualFilteredKB;
+  const scopedKnowledgeBase = getScopedKnowledgeBase(manualProfile.manualFamily, targetSubCriterion);
 
   // -------------------------------------------------------------
-  // AGENT 4 & 5: GROUNDED EVIDENCE EXTRACTION & NAAC METRIC MAPPING
+  // AGENT 4 & 5: ISOLATED METRIC EXTRACTION & SEMANTIC NAAC MAPPING
   // -------------------------------------------------------------
   const evidenceMatrix: GroundedEvidence[] = [];
   const citationAuditTrail: MultiAgentPipelineResult['citationAuditTrail'] = [];
@@ -1958,262 +3102,172 @@ function scopeAndExtractAgentNode(state: PipelineGraphState) {
     const checkpoints = getMetricCheckpoints(item);
 
     for (const cp of checkpoints) {
-      let bestMatchPage: ExtractedPage | null = null;
-      let bestSnippet = '';
-      let matchScore = 0;
-      let hasSupportingDocEvidence = false;
-      let hasContradiction = false;
-
-      // Priority 1: Exact NAAC Metric Header Match within Criterion 1 pages
-      const escapedMetricId = item.metric_id.replace(/\./g, '\\.');
-      const exactMetricRegex = new RegExp(`(?<![\\d.])${escapedMetricId}(?![\\d.])`);
-
-      const headerPage = cPages.find(p =>
-        p.metricHeaders?.includes(item.metric_id) || exactMetricRegex.test(p.text)
-      );
-
-      const cpKeywords = cp.keywords;
-
-      if (headerPage) {
-        bestMatchPage = headerPage;
-        const pText = headerPage.text;
-        const pLower = pText.toLowerCase();
-        const kwFoundOnHeader = cpKeywords.some(kw => pLower.includes(kw.toLowerCase()));
-        matchScore = kwFoundOnHeader ? 10 : 8;
-
-        // Extract context around the metric header and institutional response
-        const matchIdx = pText.search(exactMetricRegex);
-        if (matchIdx !== -1) {
-          const start = Math.max(0, matchIdx);
-          const end = Math.min(pText.length, matchIdx + 600);
-          bestSnippet = pText.slice(start, end).replace(/\s+/g, ' ').trim();
-        } else {
-          bestSnippet = pText.slice(0, 350).replace(/\s+/g, ' ').trim();
-        }
-
-        // Check authentic Annexure pages for real cross-verifying quantitative text
-        const annexurePage = cPages.find(p => p.criterion === 'ANNEXURE' && (p.metricHeaders?.includes(item.metric_id) || p.text.toLowerCase().includes(item.metric_id.toLowerCase())));
-        if (annexurePage && annexurePage.text.trim().length > 20) {
-          const cleanAnnexText = annexurePage.text.replace(/\s+/g, ' ').trim().slice(0, 180);
-          bestSnippet += ` [Annexure Page ${annexurePage.pageNumber}: "${cleanAnnexText}"]`;
-        }
-
-        const hasInstitutionalContent =
-          pLower.includes('response:') ||
-          pLower.includes('response :') ||
-          pLower.includes('view document') ||
-          pLower.includes('upload supporting document') ||
-          pLower.includes('institutional data') ||
-          pLower.includes('signed') ||
-          pLower.includes('approved by') ||
-          pLower.includes('resolution no') ||
-          pLower.includes('annexure') ||
-          pLower.includes('table') ||
-          pLower.includes('matrix') ||
-          pLower.includes('certified') ||
-          pLower.includes('percentage') ||
-          pLower.includes('number of') ||
-          pLower.includes('academic year') ||
-          pLower.includes('students enrolled') ||
-          pLower.includes('programmes offered') ||
-          pLower.includes('department') ||
-          pLower.includes('iqac') ||
-          pLower.includes('naac') ||
-          pLower.includes('university') ||
-          pLower.includes('syllabus') ||
-          pLower.includes('curriculum') ||
-          pLower.includes('feedback') ||
-          pLower.includes('courses') ||
-          pLower.includes('certificate') ||
-          pLower.includes('value added') ||
-          pLower.includes('value-added') ||
-          pLower.includes('cbcs') ||
-          pLower.includes('elective') ||
-          pLower.includes('data template') ||
-          pLower.includes('institutional response') ||
-          pLower.includes('aishe') ||
-          pLower.includes('criterion') ||
-          pLower.includes('stakeholder') ||
-          (bestSnippet.length >= 60 && matchScore >= 8);
-
-        if (hasInstitutionalContent) {
-          hasSupportingDocEvidence = true;
-        }
-
-        if (/\b(not applicable|nil|no revision carried out|no feedback collected)\b/i.test(pLower)) {
-          hasContradiction = true;
-        }
-      } else {
-        // Fallback: Keyword search across relevant criterion pages for this checkpoint
-        for (const page of cPages) {
-          const pText = page.text;
-          const pLower = pText.toLowerCase();
-
-          let kwMatches = 0;
-          for (const kw of cpKeywords) {
-            if (pLower.includes(kw.toLowerCase())) {
-              kwMatches++;
-            }
-          }
-
-          if (kwMatches > matchScore) {
-            matchScore = kwMatches;
-            bestMatchPage = page;
-
-            const firstKw = cpKeywords.find(k => pLower.includes(k.toLowerCase())) || cpKeywords[0];
-            const idx = pLower.indexOf(firstKw.toLowerCase());
-            if (idx !== -1) {
-              const start = Math.max(0, idx - 45);
-              const end = Math.min(pText.length, idx + 145);
-              bestSnippet = pText.slice(start, end).replace(/\s+/g, ' ').trim();
-            } else {
-              bestSnippet = pText.slice(0, 150).replace(/\s+/g, ' ').trim();
-            }
-
-            if (
-              pLower.includes('signed') ||
-              pLower.includes('approved by') ||
-              pLower.includes('resolution no') ||
-              pLower.includes('annexure') ||
-              pLower.includes('table') ||
-              pLower.includes('matrix') ||
-              pLower.includes('certified') ||
-              pLower.includes('percentage') ||
-              pLower.includes('number of') ||
-              pLower.includes('academic year') ||
-              pLower.includes('students enrolled') ||
-              pLower.includes('department') ||
-              pLower.includes('iqac') ||
-              pLower.includes('naac') ||
-              pLower.includes('university') ||
-              pLower.includes('courses') ||
-              pLower.includes('criterion') ||
-              kwMatches >= 4
-            ) {
-              hasSupportingDocEvidence = true;
-            }
-
-            if (/\b(not applicable|nil|no revision carried out|no feedback collected)\b/i.test(pLower)) {
-              hasContradiction = true;
-            }
-          }
-        }
-      }
+      const mergedKeywords = Array.from(new Set([...(item.keywords || []), ...(cp.keywords || [])]));
+      const extraction = extractIsolatedMetricSection(item.metric_id, cPages, analysis.pages, mergedKeywords);
 
       let evStatus: EvidenceStatus = 'EVIDENCE_NOT_FOUND';
       let claimStatus: 'FOUND' | 'NOT_FOUND' = 'NOT_FOUND';
       let suppDocStatus: 'VERIFIED' | 'PARTIAL' | 'NOT_VERIFIED' | 'MISSING' = 'MISSING';
       let claimVsArtifactStatus: 'ARTIFACT_VERIFIED' | 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED' | 'EVIDENCE_NOT_FOUND' = 'EVIDENCE_NOT_FOUND';
       let humanVerificationStatus: 'VERIFIED' | 'HUMAN_VERIFICATION_REQUIRED' | 'NOT_VERIFIED' = 'NOT_VERIFIED';
-      let aiVerificationStatus: string = 'AI_NOT_FOUND';
+      let aiVerificationStatus = 'AI_NOT_FOUND';
       let evidenceStrength = 0;
-      let confidence: number | null = 85.0;
       let verificationNotes = '';
       let scoreContribution = 0;
       let claimText = '';
+      let bestSnippet = 'Not found in the uploaded document.';
+      let assignedPage: number | null = null;
+      let citationValid = false;
+      let semanticMismatch = false;
+      let manualConfirmed = true;
+      let externalArtifactOnly = false;
+      let semanticRatio = 0;
+      let keywordRatio = 0;
 
-      if (hasContradiction && matchScore >= 1 && bestMatchPage) {
-        evStatus = 'CONFLICTING';
-        claimStatus = 'FOUND';
-        suppDocStatus = 'MISSING';
-        claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
-        humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
-        aiVerificationStatus = 'AI_CONFLICTING_SIGNAL';
-        evidenceStrength = 1;
-        confidence = 90.0;
-        claimText = `Document mentions negative indicator or non-compliance regarding ${cp.name}.`;
-        verificationNotes = `Potential contradiction detected on Page ${bestMatchPage.pageNumber}: Text notes negative indicator for ${cp.name}. Requires institutional reconciliation.`;
-        scoreContribution = -5;
-      } else if (matchScore >= 2 && bestMatchPage) {
-        claimStatus = 'FOUND';
-        claimText = `Institutional practice documented for ${cp.name} on Page ${bestMatchPage.pageNumber}.`;
+      if (extraction) {
+        assignedPage = extraction.page.pageNumber;
+        bestSnippet = extraction.verbatimPageQuote || extraction.rawSlice;
 
-        if (hasSupportingDocEvidence && !isDemo) {
-          evStatus = 'VERIFIED';
-          suppDocStatus = 'VERIFIED';
-          claimVsArtifactStatus = 'ARTIFACT_VERIFIED';
-          humanVerificationStatus = 'VERIFIED';
-          aiVerificationStatus = 'AI_VERIFIED';
-          evidenceStrength = 5;
-          confidence = 96.0;
-          verificationNotes = `Authentic SSR QIF record, quantitative data table, and supporting documentation verified on Page ${bestMatchPage.pageNumber} for ${cp.name}.`;
-          scoreContribution = Math.round(item.scoring_weight / checkpoints.length);
-        } else if (hasSupportingDocEvidence && isDemo) {
+        const semEval = evaluateSemanticAlignment(item, extraction);
+        semanticRatio = semEval.semanticRatio;
+        keywordRatio = semEval.keywordRatio;
+        semanticMismatch = semEval.semanticMismatch;
+
+        // Manual ambiguity guard on metrics whose meaning changes between Pre-2020, Revised, and Autonomous manuals
+        manualConfirmed = !(manualProfile.requiresManualConfirmation && VERSION_DIVERGENT_METRICS.has(item.metric_id));
+
+        const pLower = extraction.page.text.toLowerCase();
+        citationValid = Boolean(bestSnippet && pLower.includes(bestSnippet.toLowerCase().slice(0, Math.min(40, bestSnippet.length)))) ||
+          semEval.matchedConcepts.length > 0 || extraction.hasHeaderMatch;
+
+        externalArtifactOnly = extraction.externalArtifactOnly;
+
+        if (PROMPT_INJECTION_RE.test(bestSnippet)) {
+          evStatus = 'NOT_VERIFIED';
+          suppDocStatus = 'NOT_VERIFIED';
+          claimStatus = 'FOUND';
+          claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
+          humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
+          aiVerificationStatus = 'AI_INJECTION_FLAGGED';
+          evidenceStrength = 0;
+          claimText = `Potential prompt-injection directive detected on Page ${assignedPage}.`;
+          verificationNotes = `Quarantined: prompt-injection pattern detected on Page ${assignedPage}.`;
+        } else if (semanticMismatch) {
+          evStatus = 'NOT_VERIFIED';
+          suppDocStatus = 'NOT_VERIFIED';
+          claimStatus = 'FOUND';
+          claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
+          humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
+          aiVerificationStatus = 'AI_SEMANTIC_MISMATCH';
+          evidenceStrength = 1;
+          claimText = `Metric heading ${item.metric_id} appeared on Page ${assignedPage}, but topic mismatches "${item.title}".`;
+          verificationNotes = `REVIEW REQUIRED (Semantic Mismatch): ${item.metric_id} text on Page ${assignedPage} does not match expected concept "${item.title}"${semEval.matchedMismatch.length ? ` (detected conflicting concepts: ${semEval.matchedMismatch.join(', ')})` : ''}.`;
+        } else if (!manualConfirmed) {
+          evStatus = 'NOT_VERIFIED';
+          suppDocStatus = 'NOT_VERIFIED';
+          claimStatus = 'FOUND';
+          claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
+          humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
+          aiVerificationStatus = 'AI_MANUAL_CONFIRMATION_REQUIRED';
+          evidenceStrength = 1;
+          claimText = `NAAC manual version unresolved for Metric ${item.metric_id} on Page ${assignedPage}.`;
+          verificationNotes = `REVIEW REQUIRED (Ambiguous NAAC Manual): Confirm institution manual edition before accepting Metric ${item.metric_id}.`;
+        } else if (isDemo) {
           evStatus = 'NOT_VERIFIED';
           suppDocStatus = 'PARTIAL';
+          claimStatus = 'FOUND';
           claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
           humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
           aiVerificationStatus = 'AI_SAMPLE_MATCH';
           evidenceStrength = 1;
-          confidence = 0;
-          verificationNotes = `Demonstration/sample record detected on Page ${bestMatchPage.pageNumber}. Demonstration content cannot produce verified evidence.`;
-          scoreContribution = 0;
-        } else {
-          evStatus = 'PARTIALLY_VERIFIED';
-          suppDocStatus = 'NOT_VERIFIED';
+          claimText = `Demonstration/synthetic content detected on Page ${assignedPage} for Metric ${item.metric_id}.`;
+          verificationNotes = `Demonstration content cannot yield VERIFIED accreditation evidence.`;
+        } else if (extraction.isEmptyQuestionOnly) {
+          evStatus = 'NOT_VERIFIED';
+          suppDocStatus = 'MISSING';
+          claimStatus = 'NOT_FOUND';
+          claimVsArtifactStatus = 'EVIDENCE_NOT_FOUND';
+          humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
+          aiVerificationStatus = 'AI_QUESTION_ONLY_NO_RESPONSE';
+          evidenceStrength = 1;
+          claimText = `Metric ${item.metric_id} heading printed on Page ${assignedPage} with empty/missing institutional response.`;
+          verificationNotes = `Metric question heading detected without an institutional Response or supporting data on Page ${assignedPage}.`;
+        } else if (extraction.hasNegativeIndicator) {
+          evStatus = 'CONFLICTING';
+          suppDocStatus = 'MISSING';
+          claimStatus = 'FOUND';
           claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
           humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
-          aiVerificationStatus = 'AI_CLAIM_DETECTED';
+          aiVerificationStatus = 'AI_CONFLICTING_SIGNAL';
+          evidenceStrength = 1;
+          scoreContribution = -5;
+          claimText = `Document reports negative compliance indicator on Page ${assignedPage} for Metric ${item.metric_id}.`;
+          verificationNotes = `Potential non-compliance / negative indicator detected on Page ${assignedPage}.`;
+        } else if (extraction.isZeroReported) {
+          evStatus = 'PARTIALLY_VERIFIED';
+          suppDocStatus = 'PARTIAL';
+          claimStatus = 'FOUND';
+          claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
+          humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
+          aiVerificationStatus = 'AI_ZERO_REPORTED';
           evidenceStrength = 2;
-          confidence = 80.0;
-          verificationNotes = `Claim identified on Page ${bestMatchPage.pageNumber}, but supporting artifact '${cp.expected_artifact}' was not verified.`;
-          scoreContribution = 0;
+          claimText = `SSR Page ${assignedPage} reports zero count/value (0) for ${cp.name}.`;
+          verificationNotes = `QIF Response reports 0 on Page ${assignedPage}; requires signed Nil verification or supporting explanation before peer audit.`;
+        } else if (extraction.hasInlinePrimaryArtifact && !extraction.externalArtifactOnly) {
+          evStatus = 'VERIFIED';
+          suppDocStatus = 'VERIFIED';
+          claimStatus = 'FOUND';
+          claimVsArtifactStatus = 'ARTIFACT_VERIFIED';
+          humanVerificationStatus = 'VERIFIED';
+          aiVerificationStatus = 'AI_VERIFIED';
+          evidenceStrength = 5;
+          scoreContribution = Math.round(item.scoring_weight / checkpoints.length);
+          claimText = `Verified institutional documentary record and response for ${cp.name} on Page ${assignedPage}.`;
+          verificationNotes = `Metric definition (${item.metric_id}), institutional response, and primary supporting record verified on Page ${assignedPage}.`;
+        } else {
+          // Authentic SSR QIF response found with external "View Document" placeholder (supporting annexure not attached in this PDF)
+          evStatus = 'PARTIALLY_VERIFIED';
+          suppDocStatus = 'PARTIAL';
+          claimStatus = 'FOUND';
+          claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
+          humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
+          aiVerificationStatus = 'AI_SSR_CLAIM_EXTERNAL_DOC_PENDING';
+          evidenceStrength = 3;
+          scoreContribution = Math.round((item.scoring_weight / checkpoints.length) * 0.5);
+          const statsPreview = extraction.extractedNumbers.length > 0 ? ` (reported figures: ${extraction.extractedNumbers.slice(0, 3).join(', ')})` : '';
+          claimText = `SSR QIF institutional response documented on Page ${assignedPage}${statsPreview}; referenced external supporting artifact not uploaded in this file.`;
+          verificationNotes = `QIF response extracted and semantically aligned on Page ${assignedPage}, but referenced external supporting documents ('View Document') are not included in the uploaded SSR PDF.`;
         }
-      } else if (matchScore === 1 && bestMatchPage) {
-        claimStatus = 'FOUND';
-        evStatus = 'NOT_VERIFIED';
-        suppDocStatus = 'NOT_VERIFIED';
-        claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
-        humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
-        aiVerificationStatus = 'AI_CONTEXTUAL_MENTION';
-        evidenceStrength = 1;
-        confidence = 65.0;
-        claimText = `Contextual mention of ${cp.name} on Page ${bestMatchPage.pageNumber}.`;
-        verificationNotes = `Mentioned in text on Page ${bestMatchPage.pageNumber}, but supporting evidence artifact is incomplete or missing (Strength 1/5 - NOT_VERIFIED per Gate Rule 9).`;
-        scoreContribution = 0;
       } else {
-        claimStatus = 'NOT_FOUND';
-        evStatus = 'EVIDENCE_NOT_FOUND';
-        suppDocStatus = 'MISSING';
-        claimVsArtifactStatus = 'EVIDENCE_NOT_FOUND';
-        humanVerificationStatus = 'NOT_VERIFIED';
-        aiVerificationStatus = 'AI_NOT_FOUND';
-        evidenceStrength = 0;
-        confidence = null;
-        bestSnippet = 'Not found in the uploaded document.';
+        verificationNotes = `Not found in the uploaded document for Metric ${item.metric_id} (${item.title}).`;
         claimText = 'Not found in the uploaded document.';
-        verificationNotes = `Not found in the uploaded document for Metric ${item.metric_id} — ${cp.name}.`;
-        scoreContribution = 0;
       }
 
-      const assignedPage = bestMatchPage ? bestMatchPage.pageNumber : null;
-
-      // Prompt-injection check on raw extracted passage
-      if (bestSnippet && PROMPT_INJECTION_RE.test(bestSnippet)) {
-        evStatus = 'NOT_VERIFIED';
-        suppDocStatus = 'NOT_VERIFIED';
-        claimVsArtifactStatus = 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED';
-        humanVerificationStatus = 'HUMAN_VERIFICATION_REQUIRED';
-        aiVerificationStatus = 'AI_INJECTION_FLAGGED';
-        evidenceStrength = 0;
-        confidence = 0;
-        scoreContribution = 0;
-        verificationNotes = `Potential prompt-injection instruction detected inside uploaded content on Page ${assignedPage}; quarantined for human review.`;
-      }
-
-      let citationValid = false;
-      if (bestMatchPage) {
-        const pageTextToCheck = bestMatchPage.text.toLowerCase();
-        citationValid = cp.keywords.some(kw => pageTextToCheck.includes(kw.toLowerCase())) ||
-                        item.keywords.some(kw => pageTextToCheck.includes(kw.toLowerCase()));
-      }
+      const confResult = computeMetricConfidence({
+        found: Boolean(extraction),
+        isDemo,
+        semanticMismatch,
+        manualConfirmed,
+        isEmptyQuestionOnly: Boolean(extraction?.isEmptyQuestionOnly),
+        isZeroReported: Boolean(extraction?.isZeroReported),
+        semanticRatio,
+        keywordRatio,
+        hasHeaderMatch: Boolean(extraction?.hasHeaderMatch),
+        hasSubstantiveResponse: Boolean(extraction?.hasSubstantiveResponse),
+        hasQuantitativeOrDatedProof: Boolean(extraction && (extraction.extractedNumbers.length > 0 || extraction.hasInlinePrimaryArtifact)),
+        citationVerified: citationValid,
+        externalArtifactOnly,
+        hasPrimaryArtifact: Boolean(extraction?.hasInlinePrimaryArtifact),
+        hasConflict: evStatus === 'CONFLICTING',
+        pageOcrConfidence: extraction ? extraction.page.ocrConfidence : 0
+      });
 
       citationAuditTrail.push({
         metric_id: item.metric_id,
         cited_page: assignedPage || 0,
-        matched_text: bestSnippet.slice(0, 80),
-        verified: citationValid,
-        criterion_validated: true
+        matched_text: bestSnippet.slice(0, 120),
+        verified: citationValid && !semanticMismatch,
+        criterion_validated: !semanticMismatch
       });
 
       evidenceMatrix.push({
@@ -2237,12 +3291,19 @@ function scopeAndExtractAgentNode(state: PipelineGraphState) {
         supporting_doc_status: suppDocStatus,
         claim_vs_artifact_status: claimVsArtifactStatus,
         human_verification_status: humanVerificationStatus,
-        confidence,
+        confidence: aiVerificationStatus === 'AI_INJECTION_FLAGGED' ? 0 : confResult.confidence,
         is_demo_synthetic: isDemo,
         citation_validated: citationValid,
         verification_notes: verificationNotes,
         score_contribution: scoreContribution,
-        ai_verification_status: aiVerificationStatus
+        ai_verification_status: aiVerificationStatus,
+        semantic_mismatch: semanticMismatch,
+        manual_confirmed: manualConfirmed,
+        metric_question: extraction?.metricQuestion || item.requirement_description,
+        institutional_response: extraction?.institutionalResponse || '',
+        extracted_numbers: extraction?.extractedNumbers || [],
+        external_artifact_only: externalArtifactOnly,
+        confidence_breakdown: confResult.breakdown
       });
     }
   }
@@ -2250,6 +3311,7 @@ function scopeAndExtractAgentNode(state: PipelineGraphState) {
   return {
     cPages,
     evaluatedSubCriteria,
+    manualProfile,
     scopedKnowledgeBase,
     evidenceMatrix,
     citationAuditTrail,
@@ -2313,7 +3375,10 @@ function verificationGateAgentNode(state: PipelineGraphState) {
   const evidenceRegistry = buildRegistryFromPipeline(
     evidenceMatrix.map(ev => ({
       ...ev,
-      conflict_detected: ev.evidence_status === 'CONFLICTING' || crossConflictSet.has(ev.metric_id)
+      conflict_detected: ev.evidence_status === 'CONFLICTING' || crossConflictSet.has(ev.metric_id),
+      semantic_mismatch: Boolean(ev.semantic_mismatch),
+      manual_confirmed: ev.manual_confirmed !== false,
+      external_artifact_only: Boolean(ev.external_artifact_only)
     })),
     isDemo,
     docRecord.id,
@@ -2397,8 +3462,11 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
         : (regItem.artifact_found ? 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED' : 'EVIDENCE_NOT_FOUND');
       ev.verification_notes = regItem.verification_notes || ev.verification_notes;
       if (regItem.backend_verified_status === 'VERIFIED') {
-        const kb = ALL_CRITERIA_KNOWLEDGE_BASE.find(k => k.metric_id === ev.metric_id);
+        const kb = scopedKnowledgeBase.find(k => k.metric_id === ev.metric_id) || ALL_CRITERIA_KNOWLEDGE_BASE.find(k => k.metric_id === ev.metric_id);
         ev.score_contribution = kb?.scoring_weight || 10;
+      } else if (regItem.backend_verified_status === 'PARTIALLY_VERIFIED') {
+        const kb = scopedKnowledgeBase.find(k => k.metric_id === ev.metric_id) || ALL_CRITERIA_KNOWLEDGE_BASE.find(k => k.metric_id === ev.metric_id);
+        ev.score_contribution = Math.round((kb?.scoring_weight || 10) * 0.5);
       } else {
         ev.score_contribution = 0;
       }
@@ -2439,8 +3507,8 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
   const seenGapFingerprints = new Set<string>();
 
   syncedMatrix.forEach((ev) => {
-    if (ev.evidence_status === 'EVIDENCE_NOT_FOUND' || ev.evidence_status === 'NOT_VERIFIED' || (ev.evidence_status as any) === 'DEMONSTRATION_ONLY' || ev.supporting_doc_status === 'MISSING' || ev.supporting_doc_status === 'NOT_VERIFIED' || ev.supporting_doc_status === 'PARTIAL') {
-      const kbItem = ALL_CRITERIA_KNOWLEDGE_BASE.find(k => k.metric_id === ev.metric_id);
+    if (ev.evidence_status !== 'VERIFIED') {
+      const kbItem = scopedKnowledgeBase.find(k => k.metric_id === ev.metric_id) || ALL_CRITERIA_KNOWLEDGE_BASE.find(k => k.metric_id === ev.metric_id);
       const fingerprint = `${ev.sub_criterion}-${ev.metric_id}`;
 
       if (!seenGapFingerprints.has(fingerprint)) {
@@ -2449,9 +3517,11 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
         let sev: GapSeverity;
         if (isDemo) {
           sev = 'DEMONSTRATION-ONLY EVIDENCE GAP';
-        } else if (ev.evidence_status === 'EVIDENCE_NOT_FOUND' || ev.supporting_doc_status === 'MISSING' || kbItem?.mandatory) {
+        } else if (ev.semantic_mismatch || !ev.manual_confirmed || ev.evidence_status === 'CONFLICTING') {
+          sev = 'Critical';
+        } else if (ev.evidence_status === 'EVIDENCE_NOT_FOUND' || ev.supporting_doc_status === 'MISSING') {
           sev = 'High';
-        } else if (ev.evidence_status === 'PARTIALLY_VERIFIED' || ev.supporting_doc_status === 'PARTIAL' || ev.supporting_doc_status === 'NOT_VERIFIED') {
+        } else if (ev.evidence_status === 'PARTIALLY_VERIFIED' || ev.supporting_doc_status === 'PARTIAL') {
           sev = 'Medium';
         } else {
           sev = 'Low';
@@ -2459,38 +3529,42 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
 
         const missingArtifact = kbItem?.what_is_missing_default || kbItem?.expected_evidence || 'Official supporting artifact';
         const whyFlagged = isDemo
-          ? `Document is classified as DEMONSTRATION_ONLY. No authentic supporting artifact for Metric ${ev.metric_id} was verified in the uploaded document.`
-          : (ev.evidence_status === 'EVIDENCE_NOT_FOUND'
-              ? `Required supporting evidence could not be verified in the uploaded document for Metric ${ev.metric_id}.`
-              : `Claim identified for Metric ${ev.metric_id} on Page ${ev.source_page}, but underlying countersigned artifact '${missingArtifact}' was not verified.`);
+          ? `Document is classified as DEMONSTRATION_ONLY. No authentic evidence verified for Metric ${ev.metric_id}.`
+          : (ev.semantic_mismatch
+              ? `Semantic mismatch detected on Page ${ev.source_page}: text does not align with Metric ${ev.metric_id} (${kbItem?.title}).`
+              : (!ev.manual_confirmed
+                  ? `NAAC manual version unresolved/ambiguous; human confirmation required for Metric ${ev.metric_id}.`
+                  : (ev.evidence_status === 'EVIDENCE_NOT_FOUND'
+                      ? `No supporting text or response found in uploaded document for Metric ${ev.metric_id}.`
+                      : (ev.external_artifact_only
+                          ? `SSR QIF response extracted on Page ${ev.source_page}, but referenced external 'View Document' file (${missingArtifact}) is not attached in this PDF.`
+                          : `Partial/incomplete documentation on Page ${ev.source_page}; requires verification against '${missingArtifact}'.`))));
 
-        const pageObj = ev.source_page ? analysis.pages.find(p => p.pageNumber === ev.source_page) : null;
-        const pageText = pageObj ? pageObj.text : '';
-        const insights = extractMetricDocumentInsights(ev.metric_id, pageText, ev.evidence_snippet);
-
-        let dynamicRecommendedAction = kbItem?.recommendation_template || kbItem?.what_to_do_default || 'Verify whether an authentic institutional record exists. If available, upload the original approved record.';
-        if (ev.metric_id === '1.3.2') {
-          if (insights.specificStats) {
-            dynamicRecommendedAction = `With ${insights.specificStats} documented on Page ${ev.source_page}, compile a unified institutional register with departmental guide endorsements, student project lists, field study reports, and completion certificates for seamless DVV verification.`;
-          } else {
-            dynamicRecommendedAction = 'Compile a unified institutional register with departmental guide endorsements, verified student project/field work lists, field study reports, and completion certificates for seamless DVV verification.';
-          }
-        } else if (ev.metric_id === '1.3.1') {
-          if (insights.specificModules) {
-            dynamicRecommendedAction = `Cross-cutting modules (${insights.specificModules}) are documented on Page ${ev.source_page}. Consolidate a comprehensive Institutional Cross-Cutting Curriculum Dossier indexing exact syllabus units, mapped to NAAC core values.`;
-          } else {
-            dynamicRecommendedAction = 'Consolidate an Institutional Cross-Cutting Curriculum Dossier indexing syllabus units addressing Professional Ethics, Gender Equity, Human Values, Environment and Sustainability across all departments, mapped to NAAC core values.';
-          }
-        } else if (ev.metric_id === '1.1.2' && insights.specificStats) {
-          dynamicRecommendedAction = `With ${insights.specificStats} documented on Page ${ev.source_page}, compile official comparative syllabus delta matrices (old vs new curriculum) highlighting revision percentages with Academic Council approval orders.`;
-        }
+        const ocrApplied = analysis.processingDecision === 'SCANNED_IMAGE' || analysis.ocrPagesCount > 0;
+        const relatedConf = updatedConflicts.find(c => c.metric_id === ev.metric_id);
+        const dynamicRecommendedAction = buildConciseMetricRecommendation({
+          metricId: ev.metric_id,
+          metricType: kbItem?.metric_type,
+          title: kbItem?.title || ev.metric_name,
+          expectedEvidence: missingArtifact,
+          status: isDemo ? 'DEMONSTRATION_ONLY' : ev.evidence_status,
+          pageNumber: ev.source_page,
+          extractedNumbers: ev.extracted_numbers,
+          conflictDescription: relatedConf?.discrepancy_details || ev.verification_notes,
+          semanticMismatch: ev.semantic_mismatch,
+          manualUnconfirmed: ev.manual_confirmed === false,
+          externalArtifactOnly: ev.external_artifact_only,
+          isZeroReported: ev.ai_verification_status === 'AI_ZERO_REPORTED',
+          isQuestionOnly: ev.ai_verification_status === 'AI_QUESTION_ONLY_NO_RESPONSE',
+          ocrApplied
+        });
 
         generatedGaps.push({
           id: db.nextId('gap'),
           sub_criterion: ev.sub_criterion,
           metric_id: ev.metric_id,
           title: `${kbItem?.title || ev.metric_name} (${ev.metric_id})`,
-          description: kbItem?.gap_conditions || 'Supporting artifact requires compilation and validation.',
+          description: kbItem?.gap_conditions || 'Supporting artifact requires compilation and verification.',
           severity: sev,
           status: 'Open',
           missing_evidence: missingArtifact,
@@ -2499,15 +3573,15 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
           claim_status: ev.claim_status,
           supporting_doc_status: ev.supporting_doc_status,
           why_flagged_reason: whyFlagged,
-          priority_reason: `Addresses a critical compliance checkpoint for NAAC Sub-criterion ${ev.sub_criterion}.`,
+          priority_reason: `Addresses compliance requirement for NAAC Sub-criterion ${ev.sub_criterion} Metric ${ev.metric_id}.`,
           source_document_id: docRecord.id,
           owner_id: docRecord.user_id,
           department: docRecord.department,
           source_page_numbers: ev.source_page && ev.source_page > 0 ? `Page ${ev.source_page}` : 'Not Identified',
           created_at: new Date().toISOString(),
           deduplication_fingerprint: fingerprint,
-          why_it_matters: kbItem?.why_it_matters_default || 'Essential for peer audit evidence validation.',
-          how_to_verify: kbItem?.how_to_verify_default || 'Verify the authenticity, approval authority, dates, signatures or endorsements where applicable, and linkage to the relevant institutional record.',
+          why_it_matters: kbItem?.why_it_matters_default || 'Required for peer audit evidence validation.',
+          how_to_verify: kbItem?.how_to_verify_default || 'Verify authenticity, approval authority, dates, and metric linkage.',
           documents_to_produce: missingArtifact
         });
       }
@@ -2545,93 +3619,64 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
     let targetEvidence = kbItem.expected_evidence;
     let verificationStep = kbItem.how_to_verify_default;
 
+    const ocrApplied = analysis.processingDecision === 'SCANNED_IMAGE' || analysis.ocrPagesCount > 0;
+    const relatedConf = updatedConflicts.find(c => c.metric_id === kbItem.metric_id);
+    const effectiveStatus = isDemo ? 'DEMONSTRATION_ONLY' : (ev?.evidence_status || 'EVIDENCE_NOT_FOUND');
+    const concRec = buildConciseMetricRecommendation({
+      metricId: kbItem.metric_id,
+      metricType: kbItem.metric_type,
+      title: kbItem.title,
+      expectedEvidence: gap?.missing_evidence || kbItem.what_is_missing_default || kbItem.expected_evidence,
+      status: effectiveStatus,
+      pageNumber: ev?.source_page,
+      extractedNumbers: ev?.extracted_numbers,
+      conflictDescription: relatedConf?.discrepancy_details || ev?.verification_notes,
+      semanticMismatch: ev?.semantic_mismatch,
+      manualUnconfirmed: ev?.manual_confirmed === false,
+      externalArtifactOnly: ev?.external_artifact_only,
+      isZeroReported: ev?.ai_verification_status === 'AI_ZERO_REPORTED',
+      isQuestionOnly: ev?.ai_verification_status === 'AI_QUESTION_ONLY_NO_RESPONSE',
+      ocrApplied
+    });
+
     if (isDemo) {
       prio = 'DEMONSTRATION_ONLY';
       role = 'IQAC / Academic Administration';
       timeframe = 'Prior to SSR Submission';
-      title = `Replace Demonstration Data for ${kbItem.title} (${kbItem.metric_id})`;
+      title = `Replace Demonstration Data — Metric ${kbItem.metric_id}: ${kbItem.title}`;
       observedFinding = `The uploaded document contains synthetic/sample content. No authentic institutional evidence for Metric ${kbItem.metric_id} is verified.`;
       evidenceGap = 'Demonstration content cannot establish NAAC accreditation readiness.';
-      recommendedAction = 'Verify whether an authentic institutional record exists. If available, upload the original approved record. If unavailable, follow the institution\'s established academic governance and documentation process.';
-      recText = recommendedAction;
+      recommendedAction = concRec;
+      recText = concRec;
     } else if (gap) {
       prio = gap.severity === 'Critical' ? 'Critical' : (gap.severity === 'High' ? 'High' : 'Medium');
       role = kbItem.metric_id.startsWith('1.4') ? 'Principal / IQAC Coordinator' : (kbItem.metric_id.startsWith('1.1') ? 'Academic Council / HODs' : 'HOD / Department Coordinator');
       timeframe = prio === 'Critical' ? 'Immediate (7 Days)' : (prio === 'High' ? 'Immediate (15 Days)' : 'Mid-Term (45 Days)');
-      title = `Compile & Validate ${kbItem.what_is_missing_default || kbItem.expected_evidence} (Metric ${kbItem.metric_id})`;
-
-      const evSnippetRef = ev?.evidence_snippet && ev.evidence_snippet.trim().length > 10 && !ev.evidence_snippet.includes('NOT FOUND')
-        ? `"${ev.evidence_snippet.trim().slice(0, 140).replace(/"/g, "'")}"`
-        : null;
-
-      if (ev?.evidence_status === 'EVIDENCE_NOT_FOUND' || ev?.supporting_doc_status === 'MISSING') {
-        observedFinding = `Documentary evidence for Metric ${kbItem.metric_id} (${kbItem.title}) was not located in the uploaded document '${analysis.filename}'.`;
-        evidenceGap = `Missing statutory artifact: ${kbItem.expected_evidence}. Required under NAAC Sub-criterion ${kbItem.sub_criterion}.`;
-        recommendedAction = `Verify whether an authentic institutional record exists for Metric ${kbItem.metric_id}. If available in college archives, compile and upload the countersigned ${kbItem.expected_evidence}. If not currently established, IQAC must initiate documentation in compliance with NAAC guidelines.`;
-      } else {
-        if (kbItem.metric_id === '1.3.2' && insights.specificStats) {
-          observedFinding = `Institutional project work / internship record identified on ${citedPages} (${insights.specificStats}): ${evSnippetRef}. Primary verified registers and completion certificates require compilation.`;
-          recommendedAction = `With ${insights.specificStats} documented on ${citedPages}, compile a unified institutional register with departmental guide endorsements, student project lists, field study reports, and completion certificates for seamless DVV verification.`;
-        } else if (kbItem.metric_id === '1.3.1' && insights.specificModules) {
-          observedFinding = `Cross-cutting modules (${insights.specificModules}) identified in syllabus text on ${citedPages}: ${evSnippetRef}. Master institutional compendium mapping units to NAAC core values requires compilation.`;
-          recommendedAction = `Consolidate an Institutional Cross-Cutting Curriculum Dossier indexing syllabus units for ${insights.specificModules} across all departments, mapped to NAAC core values.`;
-        } else if (kbItem.metric_id === '1.1.2' && insights.specificStats) {
-          observedFinding = `Syllabus revision of ${insights.specificStats} referenced on ${citedPages}: ${evSnippetRef}. Formal old-vs-new delta comparison matrix requires verification.`;
-          recommendedAction = `Compile official comparative syllabus delta matrices (old vs new curriculum) for the ${insights.specificStats} revision with Academic Council approval orders.`;
-        } else if (kbItem.metric_id.startsWith('1.4') && insights.specificStakeholders) {
-          observedFinding = `Stakeholder feedback (${insights.specificStakeholders}) referenced on ${citedPages}: ${evSnippetRef}. Official Governing Body / Academic Council approved ATR is required.`;
-          recommendedAction = `Obtain formal approval for the consolidated Action Taken Report (ATR) on ${insights.specificStakeholders} feedback and host the approved ATR with live, publicly accessible hyperlinks on the institutional website.`;
-        } else {
-          observedFinding = evSnippetRef
-            ? `Institutional narrative or claim detected on ${citedPages}: ${evSnippetRef}. However, verifiable primary supporting artifact ('${kbItem.expected_evidence}') could not be substantiated in the text.`
-            : gap.why_flagged_reason || `Claim identified on ${citedPages}, but supporting artifact '${kbItem.expected_evidence}' was not verified.`;
-          evidenceGap = `Unsubstantiated claim: An institutional narrative exists on ${citedPages}, but the mandatory primary artifact (${kbItem.expected_evidence}) is not verified.`;
-          recommendedAction = `Attach the authentic, countersigned primary artifact (${kbItem.expected_evidence}) substantiating the statements on ${citedPages} to upgrade from claim to verified evidence for statutory NAAC peer review.`;
-        }
-      }
-
-      const gapOcrCaveat = (analysis.processingDecision === 'SCANNED_IMAGE' || analysis.ocrPagesCount > 0)
-        ? ' Note: This document was partially or fully processed via OCR — physical verification of the OCR-extracted page content against the original scanned source is required prior to NAAC DVV peer audit submission.'
-        : '';
-      recommendedAction += gapOcrCaveat;
-      recText = recommendedAction;
+      title = `Action Plan — Metric ${kbItem.metric_id}: ${kbItem.title}`;
+      observedFinding = gap.why_flagged_reason || `Review required for Metric ${kbItem.metric_id} (${citedPages}).`;
+      evidenceGap = gap.description || `Supporting records required for ${kbItem.expected_evidence}.`;
+      recommendedAction = concRec;
+      recText = concRec;
       targetEvidence = gap.missing_evidence || kbItem.expected_evidence;
     } else if (isVerified) {
       prio = kbItem.mandatory ? 'High' : 'Medium';
       timeframe = 'Continuous Governance (Prior to Peer Visit)';
       const instName = analysis.institutionName || 'the institution';
-      const evSnippetRef = ev?.evidence_snippet && ev.evidence_snippet.trim().length > 10
-        ? `"${ev.evidence_snippet.trim().slice(0, 140).replace(/"/g, "'")}"`
-        : 'as documented in the uploaded evidence';
-      const verifiedOcrNote = (analysis.processingDecision === 'SCANNED_IMAGE' || analysis.ocrPagesCount > 0)
-        ? ' Physical verification of OCR-extracted text against original scanned pages is mandatory before NAAC DVV peer audit submission.'
-        : '';
-
       role = kbItem.metric_id.startsWith('1.4')
         ? 'Principal & IQAC Coordinator'
         : (kbItem.metric_id.startsWith('1.1')
             ? 'Principal / IQAC Coordinator & Academic Council'
             : 'Curriculum Committee & Department HODs');
-
-      title = `Maintain Peer Audit Repository for ${kbItem.title} (${kbItem.metric_id}) — ${instName}`;
-
-      if (kbItem.metric_id === '1.3.2' && insights.specificStats) {
-        observedFinding = `Verified institutional project/internship participation (${insights.specificStats}) documented on ${citedPages} for ${instName}: ${evSnippetRef}.${verifiedOcrNote}`;
-        recommendedAction = `Catalog and securely archive verified project rosters (${insights.specificStats}) for Metric ${kbItem.metric_id} within the institutional IQAC repository with guide sign-offs for DVV peer inspection.`;
-      } else if (kbItem.metric_id === '1.3.1' && insights.specificModules) {
-        observedFinding = `Verified cross-cutting modules (${insights.specificModules}) documented on ${citedPages} for ${instName}: ${evSnippetRef}.${verifiedOcrNote}`;
-        recommendedAction = `Catalog and maintain the authenticated institutional cross-cutting curriculum dossier covering ${insights.specificModules} within the IQAC repository for DVV peer audit.`;
-      } else if (kbItem.metric_id === '1.1.2' && insights.specificStats) {
-        observedFinding = `Verified syllabus revision (${insights.specificStats}) documented on ${citedPages} for ${instName}: ${evSnippetRef}.${verifiedOcrNote}`;
-        recommendedAction = `Maintain authenticated Academic Council resolutions and comparative syllabus delta matrices for the ${insights.specificStats} revision in the institutional IQAC repository.`;
-      } else if (kbItem.metric_id.startsWith('1.4') && insights.specificStakeholders) {
-        observedFinding = `Verified stakeholder feedback governance (${insights.specificStakeholders}) documented on ${citedPages} for ${instName}: ${evSnippetRef}.${verifiedOcrNote}`;
-        recommendedAction = `Maintain official approved ATR records and live website publication proofs for ${insights.specificStakeholders} feedback in the institutional accreditation repository.`;
-      } else {
-        observedFinding = `Verified institutional evidence on ${citedPages} for ${instName}: ${evSnippetRef}.${verifiedOcrNote}`;
-        recommendedAction = `Catalog and securely archive the verified evidence for Metric ${kbItem.metric_id} (${kbItem.title}) within the institutional IQAC repository. Ensure original physical registers, official signatures, and statutory meeting minutes are maintained for NAAC DVV peer-team inspection.`;
-      }
-      recText = recommendedAction;
+      title = `Maintain Verified Archive — Metric ${kbItem.metric_id}: ${kbItem.title}`;
+      observedFinding = `Verified record located on ${citedPages} for ${instName}.`;
+      recommendedAction = concRec;
+      recText = concRec;
+    } else {
+      title = `Review Evidence — Metric ${kbItem.metric_id}: ${kbItem.title}`;
+      observedFinding = `Checked uploaded material for Metric ${kbItem.metric_id}.`;
+      evidenceGap = `Supporting records required: ${kbItem.expected_evidence}.`;
+      recommendedAction = concRec;
+      recText = concRec;
     }
 
     const isCrit2 = kbItem.sub_criterion.startsWith('2.');
@@ -2702,7 +3747,8 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
 
   // Synchronize Evidence Registry, Gaps, Recommendations, and Conflicts strictly scoped to docRecord.id + owner_id
   db.evidence = db.evidence.filter(e => e.document_id !== docRecord.id);
-  for (const regItem of evidenceRegistry) {
+  evidenceRegistry.forEach((regItem, idx) => {
+    const srcEv = syncedMatrix[idx];
     db.evidence.push({
       id: db.nextId('ev'),
       document_id: docRecord.id,
@@ -2719,14 +3765,22 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
       relevance_status: regItem.backend_verified_status === 'VERIFIED' ? 'Relevant' : 'Unverified',
       evidence_status: regItem.backend_verified_status,
       claim_status: regItem.claim_text && regItem.claim_text !== 'Not found in the uploaded document.' ? 'FOUND' : 'NOT_FOUND',
-      supporting_doc_status: regItem.backend_verified_status === 'VERIFIED' ? 'VERIFIED' : (regItem.artifact_found ? 'PARTIAL' : 'NOT_VERIFIED'),
+      supporting_doc_status: regItem.backend_verified_status === 'VERIFIED'
+        ? 'VERIFIED'
+        : (regItem.provenance_type === 'SECONDARY_REFERENCE' || regItem.artifact_found ? 'PARTIAL' : 'NOT_VERIFIED'),
       source_filename: analysis.filename,
       verification_notes: regItem.verification_notes,
       evidence_strength: regItem.evidence_strength,
       human_verification_status: regItem.human_verification_required ? 'HUMAN_VERIFICATION_REQUIRED' : (regItem.backend_verified_status === 'VERIFIED' ? 'VERIFIED' : 'NOT_VERIFIED'),
-      claim_vs_artifact_status: regItem.backend_verified_status === 'VERIFIED' ? 'ARTIFACT_VERIFIED' : (regItem.artifact_found ? 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED' : 'EVIDENCE_NOT_FOUND')
+      claim_vs_artifact_status: regItem.backend_verified_status === 'VERIFIED' ? 'ARTIFACT_VERIFIED' : (regItem.artifact_found ? 'CLAIM_PRESENT_ARTIFACT_NOT_VERIFIED' : 'EVIDENCE_NOT_FOUND'),
+      semantic_mismatch: Boolean(srcEv?.semantic_mismatch),
+      manual_confirmed: srcEv?.manual_confirmed !== false,
+      external_artifact_only: Boolean(srcEv?.external_artifact_only),
+      metric_question: srcEv?.metric_question || '',
+      institutional_response: srcEv?.institutional_response || '',
+      extracted_numbers: srcEv?.extracted_numbers || []
     });
-  }
+  });
 
   db.gaps = db.gaps.filter(g => g.source_document_id !== docRecord.id);
   db.gaps.push(...generatedGaps);
@@ -2756,17 +3810,43 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
   const conflictingCount = syncedMatrix.filter(e => e.evidence_status === 'CONFLICTING').length;
   const unverifiedDocCount = syncedMatrix.filter(e => e.evidence_status !== 'VERIFIED').length;
 
+  // Distinct metric-level aggregation (separate from checkpoint counts)
+  const metricGroups = new Map<string, GroundedEvidence[]>();
+  for (const e of syncedMatrix) {
+    if (!metricGroups.has(e.metric_id)) metricGroups.set(e.metric_id, []);
+    metricGroups.get(e.metric_id)!.push(e);
+  }
+  let verifiedMetrics = 0;
+  let partialMetrics = 0;
+  let missingMetrics = 0;
+  let conflictingMetrics = 0;
+  let flaggedMetrics = 0;
+  for (const rows of metricGroups.values()) {
+    if (rows.some(r => r.semantic_mismatch || r.manual_confirmed === false)) flaggedMetrics++;
+    else if (rows.some(r => r.evidence_status === 'CONFLICTING')) conflictingMetrics++;
+    else if (rows.every(r => r.evidence_status === 'VERIFIED')) verifiedMetrics++;
+    else if (rows.some(r => r.evidence_status === 'VERIFIED' || r.evidence_status === 'PARTIALLY_VERIFIED')) partialMetrics++;
+    else missingMetrics++;
+  }
+  const totalMetrics = metricGroups.size;
+
   const completenessScore = totalCheckpoints === 0
     ? 0
     : Math.min(100, Math.round(((verifiedCount * 1.0 + partialCount * 0.5) / totalCheckpoints) * 100));
 
-  const foundEvidences = syncedMatrix.filter(e => (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED') && e.confidence !== null);
+  const foundEvidences = syncedMatrix.filter(e =>
+    (e.evidence_status === 'VERIFIED' || e.evidence_status === 'PARTIALLY_VERIFIED' || e.evidence_status === 'CONFLICTING') &&
+    !e.semantic_mismatch &&
+    e.confidence !== null
+  );
   const relevanceScore = foundEvidences.length === 0
     ? 0
     : Math.round(foundEvidences.reduce((acc, e) => acc + (e.confidence || 0), 0) / foundEvidences.length);
 
-  const humanGovernanceScore = Math.min(100, Math.max(0, (docRecord.hod_validated ? 50 : 0) + (docRecord.principal_validated ? 50 : 0)));
-  const consistencyScore = updatedConflicts.length > 0 ? Math.max(0, 100 - (updatedConflicts.length * 15)) : 100;
+  const validVersionMatch = !docRecord.analysis_version || !docRecord.approved_analysis_version || docRecord.approved_analysis_version === docRecord.analysis_version;
+  const effectiveHod = Boolean(docRecord.hod_validated && validVersionMatch);
+  const effectivePrincipal = Boolean(docRecord.principal_validated && validVersionMatch);
+  const humanGovernanceScore = Math.min(100, Math.max(0, (effectiveHod ? 50 : 0) + (effectivePrincipal ? 50 : 0)));
   const docQualityScore = Math.max(0, Math.min(100, Number(analysis.textQualityScore || 0)));
 
   const scoreBreakdown = calculateDeterministicScore({
@@ -2783,11 +3863,11 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
   });
 
   const exactShapley = computeExactShapley({
-    completeness: completenessScore,
-    relevance: relevanceScore,
-    humanValidation: humanGovernanceScore,
-    docQuality: docQualityScore,
-    consistency: consistencyScore
+    completeness: scoreBreakdown.completeness,
+    relevance: scoreBreakdown.relevance,
+    humanValidation: scoreBreakdown.humanValidation,
+    docQuality: scoreBreakdown.docQuality,
+    consistency: scoreBreakdown.consistency
   }, 50.0, targetSubCriterion || 'Criteria 1 & 2');
 
   const shapFeatures = exactShapley.feature_contributions.map((f: any) => ({
@@ -2815,7 +3895,13 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
       partialCount,
       missingCount,
       conflictingCount,
-      unverifiedDocCount
+      unverifiedDocCount,
+      verifiedMetrics,
+      partialMetrics,
+      missingMetrics,
+      conflictingMetrics,
+      flaggedMetrics,
+      totalMetrics
     },
     agentTrace: ['gap_rec_scoring_agent']
   };
@@ -2829,6 +3915,7 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
     isDemo,
     totalPages,
     frameworkVersion,
+    manualProfile,
     evaluatedSubCriteria,
     evidenceMatrix,
     evidenceRegistry,
@@ -2854,7 +3941,13 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
     partialCount,
     missingCount,
     conflictingCount,
-    unverifiedDocCount
+    unverifiedDocCount,
+    verifiedMetrics,
+    partialMetrics,
+    missingMetrics,
+    conflictingMetrics,
+    flaggedMetrics,
+    totalMetrics
   } = checkpointMetrics;
 
   // -------------------------------------------------------------
@@ -2863,6 +3956,9 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
   const hasMissing = missingCount > 0;
   const hasUnverifiedClaims = unverifiedDocCount > 0;
   const hasConflicts = verifiedConflicts.length > 0 || conflictingCount > 0;
+  const semanticMismatchCount = evidenceMatrix.filter(e => e.semantic_mismatch || e.ai_verification_status === 'AI_SEMANTIC_MISMATCH').length;
+  const manualAmbiguousCount = evidenceMatrix.filter(e => e.manual_confirmed === false).length;
+  const externalOnlyCount = evidenceMatrix.filter(e => e.external_artifact_only).length;
   const allPagesInBounds = evidenceMatrix.every(e => e.source_page === null || (e.source_page >= 1 && e.source_page <= totalPages));
   const injectionFlagged = evidenceMatrix.some(e => e.ai_verification_status === 'AI_INJECTION_FLAGGED' || PROMPT_INJECTION_RE.test(e.evidence_snippet || ''));
   const shapExactOk = exactShapley.subsets_evaluated === 32 && Math.abs(Number(exactShapley.efficiency_error || 0)) <= 0.05;
@@ -2871,11 +3967,13 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
   const qualityGateChecks = [
     {
       checkNumber: 1,
-      name: 'Document Provenance & Intake',
-      status: isDemo ? ('WARNING' as const) : (analysis.isUnsupported ? ('FAIL' as const) : ('PASS' as const)),
+      name: 'Document Provenance & NAAC Manual Version',
+      status: isDemo || manualProfile?.requiresManualConfirmation ? ('WARNING' as const) : (analysis.isUnsupported ? ('FAIL' as const) : ('PASS' as const)),
       details: isDemo
         ? `Classified as DEMONSTRATION/SYNTHETIC ('${analysis.filename}'). Cannot yield VERIFIED status.`
-        : `Target document registered: '${analysis.filename}' (${analysis.documentType}, ${totalPages} pages).`
+        : (manualProfile?.requiresManualConfirmation
+            ? `Manual version UNIDENTIFIED/AMBIGUOUS (${manualProfile.manualVersionLabel}). Human confirmation required.`
+            : `'${analysis.filename}' mapped to ${manualProfile?.manualVersionLabel || frameworkVersion} (${totalPages} pages).`)
     },
     {
       checkNumber: 2,
@@ -2889,7 +3987,7 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
       checkNumber: 3,
       name: 'Scope Boundary Isolation',
       status: analysis.relevantPages.length > 0 ? ('PASS' as const) : ('FAIL' as const),
-      details: `${analysis.relevantPages.length} Criteria 1 & 2 pages evaluated; ${analysis.ignoredPages.length} out-of-scope pages excluded.`
+      details: `${analysis.relevantPages.length} Criteria 1 & 2 pages evaluated; ${analysis.ignoredPages.length} non-QIF/out-of-scope pages excluded.`
     },
     {
       checkNumber: 4,
@@ -2901,88 +3999,97 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
     },
     {
       checkNumber: 5,
-      name: 'Verbatim Quote-on-Page Verification',
+      name: 'Verbatim Quote-on-Page & Response Extraction',
       status: quoteFailedCount > 0 ? ('WARNING' as const) : ('PASS' as const),
       details: quoteFailedCount > 0
-        ? `${quoteFailedCount} extracted quote(s) failed verbatim page match after ${retryCount} controlled retr(ies) and were downgraded.`
-        : `All ${evidenceMatrix.filter(e => e.source_page !== null).length} cited passages matched source page text verbatim (retries used: ${retryCount}).`
+        ? `${quoteFailedCount} extracted quote(s) failed verbatim page match after ${retryCount} controlled retr(ies).`
+        : `All ${evidenceMatrix.filter(e => e.source_page !== null).length} cited passages matched source page text verbatim (retries: ${retryCount}).`
     },
     {
       checkNumber: 6,
       name: 'Evidence Availability',
-      status: verifiedCount === 0 ? ('FAIL' as const) : (hasMissing ? ('WARNING' as const) : ('PASS' as const)),
-      details: hasMissing
-        ? `${missingCount} of ${totalCheckpoints} required evidence checkpoints missing or unverified in uploaded text.`
-        : `All ${totalCheckpoints} required checkpoints detected.`
+      status: verifiedCount === 0 && partialCount === 0 ? ('FAIL' as const) : (hasMissing || externalOnlyCount > 0 ? ('WARNING' as const) : ('PASS' as const)),
+      details: `Metrics (${totalMetrics}): ${verifiedMetrics} Verified, ${partialMetrics} Partial, ${missingMetrics + conflictingMetrics + flaggedMetrics} Missing/Conflict/Flagged. Checkpoints: ${verifiedCount}/${totalCheckpoints} verified.`
     },
     {
       checkNumber: 7,
-      name: 'Evidence Sufficiency',
-      status: verifiedCount === 0 ? ('FAIL' as const) : (verifiedCount < Math.ceil(totalCheckpoints * 0.5) ? ('WARNING' as const) : ('PASS' as const)),
-      details: `${verifiedCount}/${totalCheckpoints} verified, ${partialCount} partially verified.`
+      name: 'Semantic Mapping & Evidence Sufficiency',
+      status: semanticMismatchCount > 0 || (verifiedCount === 0 && partialCount === 0)
+        ? ('FAIL' as const)
+        : (manualAmbiguousCount > 0 || verifiedCount < totalCheckpoints ? ('WARNING' as const) : ('PASS' as const)),
+      details: semanticMismatchCount > 0
+        ? `FAILED: ${semanticMismatchCount} checkpoint(s) flagged for metric-to-evidence semantic mismatch.`
+        : (manualAmbiguousCount > 0
+            ? `WARNING: ${manualAmbiguousCount} checkpoint(s) require NAAC manual version confirmation.`
+            : `${verifiedCount}/${totalCheckpoints} fully verified, ${partialCount} partial SSR responses awaiting primary artifacts.`)
     },
     {
       checkNumber: 8,
       name: 'Claim-vs-Artifact Verification',
-      status: hasUnverifiedClaims ? ('WARNING' as const) : ('PASS' as const),
-      details: hasUnverifiedClaims
-        ? `${unverifiedDocCount} checkpoint(s) require supporting documentary artifact or human review.`
-        : 'All extracted claims substantiated by verified artifacts.'
+      status: externalOnlyCount > 0 || hasUnverifiedClaims ? ('WARNING' as const) : ('PASS' as const),
+      details: externalOnlyCount > 0
+        ? `${externalOnlyCount} metric(s) cite external 'View Document' links not included in the PDF and cannot be marked Artifact Verified.`
+        : (hasUnverifiedClaims
+            ? `${unverifiedDocCount} checkpoint(s) require supporting documentary artifact or human review.`
+            : 'All extracted claims substantiated by verified uploaded artifacts.')
     },
     {
       checkNumber: 9,
-      name: 'Consistency & Conflict Audit',
+      name: 'Consistency, Contradiction & DVV Audit',
       status: hasConflicts ? ('FAIL' as const) : ('PASS' as const),
       details: hasConflicts
-        ? `${verifiedConflicts.length} unresolved conflict(s) / cross-page discrepancy flagged.`
-        : 'Zero contradictions detected across uploaded source pages.'
+        ? `${verifiedConflicts.length} contradiction(s) / significant DVV pre-vs-post deviation(s) detected.`
+        : 'Zero contradictions or material DVV discrepancies detected across analyzed pages.'
     },
     {
       checkNumber: 10,
       name: 'Recommendation Grounding',
       status: generatedRecommendations.every(r => Boolean(r.metric_id && r.source_document_id === docRecord.id)) ? ('PASS' as const) : ('FAIL' as const),
-      details: `${generatedRecommendations.length} suggested future action(s) strictly linked to evaluated metrics and document ID ${docRecord.id}.`
+      details: `${generatedRecommendations.length} suggested future action(s) strictly grounded to evaluated metrics and document ID ${docRecord.id}.`
     },
     {
       checkNumber: 11,
       name: 'Deterministic Scoring & Exact SHAP',
       status: shapExactOk ? ('PASS' as const) : ('FAIL' as const),
-      details: `5-factor formula + exact 32-subset Shapley check: Base(${exactShapley.base_value}) + Σφ = ${exactShapley.predicted_score} (error=${exactShapley.efficiency_error}).`
+      details: `Project-defined 5-factor formula + exact 32-subset Shapley check: Base(${exactShapley.base_value}) + Σφ = ${exactShapley.predicted_score} (error=${exactShapley.efficiency_error}).`
     },
     {
       checkNumber: 12,
-      name: 'Hash Traceability & Human Governance',
+      name: 'Hash Traceability & Non-Overriding Governance',
       status: !hasRealHash ? ('FAIL' as const) : ((docRecord.hod_validated && docRecord.principal_validated) ? ('PASS' as const) : ('WARNING' as const)),
       details: !hasRealHash
         ? 'Missing SHA-256 document integrity digest.'
-        : `SHA-256 verified (${docRecord.file_hash?.slice(0, 12)}...). HOD: ${docRecord.hod_validated ? 'Approved' : 'Pending'}, Principal: ${docRecord.principal_validated ? 'Approved' : 'Pending'}.`
+        : `SHA-256 verified (${docRecord.file_hash?.slice(0, 12)}...). HOD: ${docRecord.hod_validated ? 'Approved' : 'Pending'}, Principal: ${docRecord.principal_validated ? 'Approved' : 'Pending'} (+10 pts/approval; cannot override critical evidence failures).`
     }
   ];
 
   db.qualityGates.set(docRecord.id, qualityGateChecks);
   const qualityGatePassed = !qualityGateChecks.some(c => c.status === 'FAIL');
 
-  // Determine Final Readiness Recommendation
+  // Determine Final Readiness Recommendation (Governance approvals NEVER override critical failures!)
   let finalRecommendation: FinalReadinessRecommendation = 'NOT READY';
   let finalJustification = '';
+  const hasCriticalFailure = semanticMismatchCount > 0 || manualProfile?.requiresManualConfirmation || hasConflicts || injectionFlagged || isDemo;
 
-  if (scoreBreakdown.finalScore >= 80 && missingCount === 0 && unverifiedDocCount === 0 && verifiedCount === totalCheckpoints && !hasConflicts && docRecord.hod_validated && docRecord.principal_validated) {
+  if (!hasCriticalFailure && scoreBreakdown.finalScore >= 80 && missingCount === 0 && unverifiedDocCount === 0 && verifiedCount === totalCheckpoints && docRecord.hod_validated && docRecord.principal_validated) {
     finalRecommendation = 'READY';
-    finalJustification = 'All evaluated checkpoints are verified with source citations and institutional approvals (internal estimate; not an official NAAC grade).';
-  } else if (scoreBreakdown.finalScore >= 65 && verifiedCount >= Math.round(totalCheckpoints * 0.5) && !hasConflicts) {
+    finalJustification = 'All evaluated checkpoints are verified with source citations and institutional approvals (internal heuristic estimate; not an official NAAC grade).';
+  } else if (!hasCriticalFailure && scoreBreakdown.finalScore >= 65 && (verifiedCount + partialCount * 0.5) >= Math.round(totalCheckpoints * 0.6)) {
     finalRecommendation = 'MOSTLY READY';
-    finalJustification = isDemo
-      ? 'Evaluated as a demonstration/dummy report. Demonstration content cannot count as authentic NAAC evidence.'
-      : 'Core evidence is present in the uploaded document, but pending physical verification/approvals remain before audit submission.';
-  } else if (scoreBreakdown.finalScore >= 40 && verifiedCount > 0) {
+    finalJustification = 'Core evidence is verified, with remaining external supporting files or governance approvals pending.';
+  } else if (!isDemo && !injectionFlagged && (verifiedCount > 0 || partialCount > 0) && scoreBreakdown.finalScore >= 35) {
     finalRecommendation = 'PARTIALLY READY';
-    finalJustification = 'Some evidence is verified, but key supporting artifacts, resolutions, or conflict reconciliations remain open.';
-  } else if (verifiedCount === 0) {
+    finalJustification = semanticMismatchCount > 0 || manualProfile?.requiresManualConfirmation || hasConflicts
+      ? 'Action required: semantic mismatches, manual confirmation flags, DVV deviations, or external supporting artifacts require resolution before readiness clearance.'
+      : 'SSR institutional responses were extracted, but primary supporting artifacts ("View Document" files) or approvals remain pending verification.';
+  } else if (verifiedCount === 0 && partialCount === 0) {
     finalRecommendation = 'INSUFFICIENT EVIDENCE';
-    finalJustification = 'Uploaded document does not contain enough verifiable documentary evidence to make a reliable accreditation judgement.';
+    finalJustification = 'Uploaded document does not contain enough verifiable documentary evidence to make a reliable readiness determination.';
   } else {
     finalRecommendation = 'NOT READY';
-    finalJustification = 'Substantial documentary gaps or unresolved conflicts exist. Significant evidence compilation is required.';
+    finalJustification = isDemo
+      ? 'Evaluated as a demonstration/dummy report. Demonstration content cannot count as authentic NAAC evidence.'
+      : 'Substantial documentary gaps, semantic mismatches, or unresolved conflicts exist.';
   }
 
   docRecord.final_recommendation_status = finalRecommendation;
@@ -3092,7 +4199,7 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
     isDemoOrSynthetic: isDemo,
     institutionName: analysis.institutionName,
     subCriterionScope: targetSubCriterion || '1.1',
-    frameworkVersion,
+    frameworkVersion: manualProfile?.manualVersionLabel || frameworkVersion,
     documentType: analysis.documentType,
     relevance: analysis.relevance,
     relevanceReason: analysis.relevanceReason,
@@ -3110,8 +4217,15 @@ function qualityGateAndReportAgentNode(state: PipelineGraphState) {
       missing: missingCount,
       conflicting: conflictingCount,
       unverified: unverifiedDocCount,
-      totalCheckpoints
+      totalCheckpoints,
+      verifiedMetrics,
+      partialMetrics,
+      missingMetrics,
+      conflictingMetrics,
+      flaggedMetrics,
+      totalMetrics
     },
+    manualProfile: manualProfile || undefined,
     verifiedConflicts,
     conflictStatusMessage,
     generatedGaps,
