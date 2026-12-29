@@ -771,12 +771,12 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
   } else if (isUnsupportedKeywords || (!hasCurricularKeywords && lowerFullText.length < 50)) {
     documentType = 'UNSUPPORTED_DOCUMENT';
     relevance = 'NOT_RELEVANT';
-    relevanceReason = 'The uploaded document does not contain institutional, academic, curricular, or NAAC accreditation evidence required for Criterion 1 analysis.';
+    relevanceReason = 'The uploaded document does not contain institutional, academic, curricular, or NAAC accreditation evidence required for Criteria 1 & 2 analysis.';
     isUnsupported = true;
   } else if (lowerName.includes('ssr') || lowerFullText.includes('self study report') || lowerFullText.includes('institutional self study')) {
     documentType = 'SUPPORTED_SSR';
     relevance = 'HIGHLY_RELEVANT';
-    relevanceReason = 'Identified as a comprehensive Institutional Self Study Report (SSR) containing Criterion 1 Curricular Aspects data.';
+    relevanceReason = 'Identified as a comprehensive Institutional Self Study Report (SSR) containing NAAC Criteria 1 & 2 accreditation evidence.';
   } else if (lowerName.includes('bos') || lowerFullText.includes('board of studies') || lowerFullText.includes('minutes of meeting')) {
     documentType = 'SUPPORTED_MEETING_RECORD';
     relevance = 'HIGHLY_RELEVANT';
@@ -800,15 +800,15 @@ export async function parsePdfDocument(filePath: string, originalName?: string):
   } else if (relevantPages.length > 0 && ignoredPages.length > 0) {
     documentType = 'PARTIALLY_RELEVANT';
     relevance = 'PARTIALLY_RELEVANT';
-    relevanceReason = `Document contains mixed sections: ${relevantPages.length} pages contain relevant Criterion 1 curricular records, while ${ignoredPages.length} pages belong to general introduction or other criteria.`;
+    relevanceReason = `Document contains mixed sections: ${relevantPages.length} pages contain relevant Criteria 1 & 2 curricular and teaching-learning records, while ${ignoredPages.length} pages belong to general introduction or Criteria 3–7.`;
   } else if (hasCurricularKeywords) {
     documentType = 'SUPPORTED_ACADEMIC_EVIDENCE';
     relevance = 'HIGHLY_RELEVANT';
-    relevanceReason = 'Contains valid institutional academic and curricular records relevant to NAAC Criterion 1.';
+    relevanceReason = 'Contains valid institutional academic, curricular, and teaching-learning records relevant to NAAC Criteria 1 & 2.';
   } else {
     documentType = 'UNSUPPORTED_DOCUMENT';
     relevance = 'NOT_RELEVANT';
-    relevanceReason = 'Document does not contain sufficient curricular or accreditation indicators for NAAC Criterion 1.';
+    relevanceReason = 'Document does not contain sufficient curricular or accreditation indicators for NAAC Criteria 1 & 2.';
     isUnsupported = true;
   }
 

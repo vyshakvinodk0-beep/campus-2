@@ -50,7 +50,7 @@ const DocumentUploader = ({ onUploadSuccess }) => {
                 setPartialRelevanceInfo({
                   relevantPages: updated.relevant_pages_count || 14,
                   ignoredPages: (updated.page_count || 360) - (updated.relevant_pages_count || 14),
-                  reason: updated.relevance_reason || 'Criteria 2–7 isolated; only Criterion 1 curricular indicators evaluated.'
+                  reason: updated.relevance_reason || 'Criteria 3–7 isolated; only Criteria 1 & 2 accreditation indicators evaluated.'
                 });
               }
             }
@@ -167,7 +167,7 @@ const DocumentUploader = ({ onUploadSuccess }) => {
           setPartialRelevanceInfo({
             relevantPages: newDoc.relevant_pages_count || 14,
             ignoredPages: (newDoc.page_count || 360) - (newDoc.relevant_pages_count || 14),
-            reason: newDoc.relevance_reason || 'Criteria 2–7 isolated; only Criterion 1 curricular indicators evaluated.'
+            reason: newDoc.relevance_reason || 'Criteria 3–7 isolated; only Criteria 1 & 2 accreditation indicators evaluated.'
           });
         }
         if (onUploadSuccess) onUploadSuccess(newDoc);

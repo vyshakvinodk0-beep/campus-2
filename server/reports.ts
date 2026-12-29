@@ -2,6 +2,29 @@ import PDFDocument from 'pdfkit';
 import { db, DocumentRecord, calculateDeterministicScore, syncGovernanceQualityGate } from './db';
 import { ALL_CRITERIA_KNOWLEDGE_BASE, detectNaacManualType, computeExactShapley } from './agenticPipeline';
 
+function pdfSafe(raw: string): string {
+  return String(raw || '')
+    .replace(/Σφ/g, 'sum(phi)')
+    .replace(/Σ/g, 'sum')
+    .replace(/φ/g, 'phi')
+    .replace(/→/g, '->')
+    .replace(/←/g, '<-')
+    .replace(/≥/g, '>=')
+    .replace(/≤/g, '<=')
+    .replace(/×/g, 'x')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanExcerpt(raw: string, maxLen = 105): string {
+  const cleaned = pdfSafe(raw);
+  if (!cleaned || cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const cut = lastSpace > Math.floor(maxLen * 0.6) ? sliced.slice(0, lastSpace) : sliced;
+  return `${cut.replace(/[,:;.\-]+$/, '')}...`;
+}
+
 export type EvidenceVerificationTier =
   | 'MENTIONED_IN_SSR'
   | 'SUPPORTING_DOC_INSPECTED'
@@ -535,26 +558,63 @@ export function evaluateDocumentReport(
     '2.7': 'Student Satisfaction Survey (SSS)'
   };
 
+  const subActionAdvice: Record<string, string> = {
+    '1.1': 'Keep the academic calendar, lesson plans, and Board of Studies syllabus approval minutes signed for DVV audit.',
+    '1.2': 'Archive certificate/value-added course brochures, CBCS elective lists, and student enrolment rosters.',
+    '1.3': 'Maintain the Ethics/Gender/Environment syllabus index alongside student project and internship completion certificates.',
+    '1.4': 'Retain analyzed feedback sheets from students, faculty, alumni, and employers plus the website link to the approved ATR.',
+    '2.1': 'Maintain university admission approval lists, sanctioned intake orders, and category-wise reservation rosters.',
+    '2.2': 'Keep entry-level diagnostic test records, remedial/bridge class logs, and mentoring allotment sheets.',
+    '2.3': 'Retain experiential learning photos/reports, ICT/LMS usage logs, and mentoring records.',
+    '2.4': 'Archive faculty sanction orders, Ph.D./NET/SET qualification certificates, and continuous service experience letters.',
+    '2.5': 'Keep CIE calendars, evaluation rubrics, and stamped exam grievance redressal registers ready for inspection.',
+    '2.6': 'Maintain printed CO-PO-PSO attainment calculation sheets, exit survey analytics, and university pass gazettes.',
+    '2.7': 'Confirm verified institutional student email/phone master rolls and SSS survey participation summary.'
+  };
+
   const findingsCards = Object.keys(subGroups).sort().map(sc => {
     const items = subGroups[sc];
     const wt = items.reduce((s, m) => s + m.weightage, 0);
     const avgGp = wt > 0 ? items.reduce((s, m) => s + m.weightage * m.grade_point, 0) / wt : 0;
     const vCount = items.filter(m => m.evidence_status === 'VERIFIED').length;
+    const pCount = items.filter(m => m.evidence_status === 'PARTIALLY_VERIFIED').length;
+    const mCount = items.filter(m => m.evidence_status === 'MISSING').length;
     const cCount = items.filter(m => m.evidence_status === 'CONFLICTING').length;
+
     const srcSummary = items.map(m =>
       m.source_evidence_quote === 'Not found in the uploaded document.'
         ? `${m.metric_id}: Not found in the uploaded document.`
-        : `${m.metric_id} (${m.page_number_display}): "${m.source_evidence_quote.slice(0, 120).replace(/\s+/g, ' ')}"`
-    ).join(' | ');
-    const analysisSummary = `Out of ${items.length} evaluated metric(s) in Sub-criterion ${sc}, ${vCount} verified, ${items.filter(m => m.evidence_status === 'PARTIALLY_VERIFIED').length} partial, ${cCount} conflicting, and ${items.filter(m => m.evidence_status === 'MISSING').length} missing from '${targetDoc!.original_name}'. Internal estimated weighted grade point: ${avgGp.toFixed(2)} / 4.00.`;
-    const primaryGap = items.find(m => m.evidence_status !== 'VERIFIED') || items[0];
+        : `${m.metric_id} (${m.page_number_display}): "${cleanExcerpt(m.source_evidence_quote, 100)}"`
+    ).join('\n');
+
+    const analysisSummary = `${vCount}/${items.length} verified | ${pCount} partial | ${cCount} conflicting | ${mCount} missing in '${cleanExcerpt(targetDoc!.original_name, 40)}' (Est. GP ${avgGp.toFixed(2)}/4.00).`;
+
+    const unverifiedItems = items.filter(m => m.evidence_status !== 'VERIFIED');
+    const pendingSignOffNote = (!targetDoc!.hod_validated || !targetDoc!.principal_validated)
+      ? ' Awaiting HOD/Principal sign-off.'
+      : '';
+
+    let recommendationText = '';
+    if (isDemo) {
+      recommendationText = `[Suggested Action] Replace demonstration text with authentic signed records for ${items.map(m => m.metric_id).join(', ')}.`;
+    } else if (unverifiedItems.length > 0) {
+      recommendationText = unverifiedItems.map(m => {
+        const cleanRec = pdfSafe(m.recommendation.replace(/^\[Suggested Future Action\]\s*/i, ''));
+        return `${m.metric_id} (${m.evidence_status}): ${cleanExcerpt(cleanRec, 145)}`;
+      }).join('\n');
+    } else {
+      const metricIds = items.map(m => m.metric_id).join(', ');
+      const guidance = subActionAdvice[sc] || 'Archive countersigned registers and official resolutions for NAAC DVV verification.';
+      recommendationText = `[Verified Readiness — ${metricIds}] ${guidance}${pendingSignOffNote}`;
+    }
+
     return {
       heading: `Sub-criterion ${sc}: ${subTitles[sc] || sc} (${wt} Marks | Est. GP ${avgGp.toFixed(1)})`,
       statusText: cCount > 0 ? `${cCount} CONFLICT(S)` : (vCount === items.length && items.length > 0 ? 'VERIFIED' : (vCount > 0 ? 'PARTIAL' : 'MISSING')),
       statusColor: cCount > 0 ? '#dc2626' : (vCount === items.length && items.length > 0 ? '#15803d' : (vCount > 0 ? '#d97706' : '#dc2626')),
       source: srcSummary,
       analysis: analysisSummary,
-      recommendation: primaryGap ? primaryGap.recommendation : 'Not found in the uploaded document.'
+      recommendation: recommendationText
     };
   });
 
@@ -591,15 +651,21 @@ export function evaluateDocumentReport(
 
   const storedGates: any[] = syncGovernanceQualityGate(targetDoc, db.qualityGates.get(targetDoc.id) || []);
   const preChecks: PreFlightCheckItem[] = storedGates.length > 0
-    ? storedGates.map((g: any) => ({
-      check_name: g.name,
-      category: g.name.toLowerCase().includes('conflict') ? 'CONTRADICTION'
-        : g.name.toLowerCase().includes('score') || g.name.toLowerCase().includes('shap') ? 'CALCULATION'
-          : g.name.toLowerCase().includes('scope') || g.name.toLowerCase().includes('mapping') ? 'MAPPING'
-            : 'EVIDENCE',
-      status: g.status === 'PASS' ? 'PASS' : 'FLAGGED',
-      details: g.details
-    }))
+    ? storedGates.map((g: any) => {
+      const isGate11 = g.checkNumber === 11 || String(g.name || '').toLowerCase().includes('shap');
+      const gateDetails = isGate11
+        ? `5-factor formula + exact 32-subset Shapley check: Base(${exactShapley.base_value}) + sum(phi) = ${exactShapley.predicted_score} (error=${exactShapley.efficiency_error}).`
+        : pdfSafe(g.details);
+      return {
+        check_name: pdfSafe(g.name),
+        category: String(g.name || '').toLowerCase().includes('conflict') ? 'CONTRADICTION'
+          : String(g.name || '').toLowerCase().includes('score') || String(g.name || '').toLowerCase().includes('shap') ? 'CALCULATION'
+            : String(g.name || '').toLowerCase().includes('scope') || String(g.name || '').toLowerCase().includes('mapping') ? 'MAPPING'
+              : 'EVIDENCE',
+        status: g.status === 'PASS' ? 'PASS' : 'FLAGGED',
+        details: gateDetails
+      };
+    })
     : [{
       check_name: 'Evidence Availability',
       category: 'EVIDENCE',
@@ -884,49 +950,89 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
       });
       y += 56;
 
-      // Verdict & Document Metadata Box
+      // Verdict & Coordinator Key Takeaway Box
       const verdictBg = data.finalRecommendation.status.includes('READY') && !data.finalRecommendation.status.includes('NOT') && !data.finalRecommendation.status.includes('PARTIALLY')
         ? '#f0fdf4'
         : '#fef2f2';
       const verdictBorder = verdictBg === '#f0fdf4' ? '#86efac' : '#fecaca';
-      pdf.rect(LEFT, y, WIDTH, 48).fillAndStroke(verdictBg, verdictBorder);
-      pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8.2).text(`VERDICT: ${data.finalRecommendation.status}`, LEFT + 10, y + 7, { width: WIDTH - 20 });
-      pdf.fillColor('#334155').font('Helvetica').fontSize(6.8).text(data.finalRecommendation.justification, LEFT + 10, y + 20, { width: WIDTH - 20, lineGap: 1.2 });
-      pdf.fillColor('#64748b').font('Helvetica').fontSize(6).text(
-        `SHA-256: ${data.integrityHash}  |  Affiliation: ${data.universityAffiliation}  |  Generated: ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`,
-        LEFT + 10, y + 36, { width: WIDTH - 20, ellipsis: true }
+      pdf.rect(LEFT, y, WIDTH, 44).fillAndStroke(verdictBg, verdictBorder);
+      pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(8.4).text(`VERDICT: ${pdfSafe(data.finalRecommendation.status)}`, LEFT + 10, y + 6, { width: WIDTH - 20 });
+      pdf.fillColor('#334155').font('Helvetica').fontSize(7.0).text(pdfSafe(data.finalRecommendation.justification), LEFT + 10, y + 18, { width: WIDTH - 20, lineGap: 1.2 });
+      pdf.fillColor('#64748b').font('Helvetica').fontSize(6.2).text(
+        `SHA-256: ${data.integrityHash.slice(0, 24)}...  |  Affiliation: ${pdfSafe(data.universityAffiliation)}  |  Generated: ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC`,
+        LEFT + 10, y + 32, { width: WIDTH - 20, ellipsis: true }
       );
-      y += 58;
+      y += 50;
 
-      // Deterministic 5-Factor Scoring + Exact 32-Subset Shapley Table
+      // Single-Read Executive Next-Step Callout
+      const verifiedCount = data.metrics.filter(m => m.evidence_status === 'VERIFIED').length;
+      const pendingApprovals = (!data.hodValidated ? ['HOD (+10 pts)'] : []).concat(!data.principalValidated ? ['Principal (+10 pts)'] : []);
+      const nextActionSummary = data.gapCards.length > 0
+        ? `Priority Gaps (${data.gapCards.length}): Fix ${data.gapCards.slice(0, 3).map(g => cleanExcerpt(g.title, 36)).join('; ')}${pendingApprovals.length ? ` | Governance: Awaiting ${pendingApprovals.join(' & ')}` : ''}.`
+        : (pendingApprovals.length > 0
+          ? `All ${verifiedCount}/${data.metrics.length} metrics verified in this PDF. Immediate Next Step: Complete ${pendingApprovals.join(' and ')} sign-off in Approval Workflow to remove the -${(!data.hodValidated && !data.principalValidated ? '20.0' : '10.0')} Governance gap and achieve READY status.`
+          : `All ${verifiedCount}/${data.metrics.length} metrics verified and signed off by HOD & Principal. Keep cited registers ready for peer-team inspection.`);
+      pdf.font('Helvetica').fontSize(6.8);
+      const takeawayH = Math.max(26, pdf.heightOfString(nextActionSummary, { width: WIDTH - 20, lineGap: 1.2 }) + 16);
+      pdf.rect(LEFT, y, WIDTH, takeawayH).fillAndStroke('#eff6ff', '#bfdbfe');
+      pdf.fillColor('#1e40af').font('Helvetica-Bold').fontSize(6.8).text('WHAT TO DO NEXT (COORDINATOR SUMMARY):', LEFT + 10, y + 5, { width: WIDTH - 20 });
+      pdf.fillColor('#1e293b').font('Helvetica').fontSize(6.8).text(nextActionSummary, LEFT + 10, y + 15, { width: WIDTH - 20, lineGap: 1.2 });
+      y += takeawayH + 10;
+
+      // Deterministic 5-Factor Scoring + Exact 32-Subset Shapley Table + Visual Diverging Bars
       pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5).text('1. Readiness Score Breakdown & Exact 32-Subset Shapley Attribution', LEFT, y);
-      y += 14;
-      pdf.fillColor('#475569').font('Helvetica').fontSize(6.6).text(
-        `Formula: S = 0.35C + 0.25M + 0.20G + 0.10Q + 0.10K  |  Exact Shapley: Base (${data.exactShapley?.base_value ?? 0}) + Σφ = ${data.exactShapley?.predicted_score ?? data.readinessIndex} (subsets: ${data.exactShapley?.subsets_evaluated ?? 32}, error: ${data.exactShapley?.efficiency_error ?? 0})`,
+      y += 13;
+      const baseVal = Number(data.exactShapley?.base_value ?? 50);
+      const posBoost = Number(data.exactShapley?.total_positive_boost ?? 0);
+      const negPen = Number(data.exactShapley?.total_negative_penalty ?? 0);
+      const predScore = Number(data.exactShapley?.predicted_score ?? data.readinessIndex);
+      pdf.fillColor('#475569').font('Helvetica').fontSize(6.8).text(
+        `Formula: S = 0.35C + 0.25M + 0.20G + 0.10Q + 0.10K  |  SHAP: Base (${baseVal.toFixed(1)}) + Boost (+${posBoost.toFixed(2)}) - Gap (-${negPen.toFixed(2)}) = ${predScore.toFixed(1)} (32 subsets, error: ${data.exactShapley?.efficiency_error ?? 0})`,
         LEFT, y, { width: WIDTH }
       );
       y += 12;
 
-      pdf.rect(LEFT, y, WIDTH, 14).fill('#0f172a');
+      pdf.rect(LEFT, y, WIDTH, 15).fill('#0f172a');
       pdf.fillColor('#ffffff').font('Helvetica-Bold').fontSize(6.4);
-      pdf.text('Factor', LEFT + 6, y + 4, { width: 170 });
-      pdf.text('Weight', LEFT + 180, y + 4, { width: 45, align: 'center' });
-      pdf.text('Raw Score', LEFT + 230, y + 4, { width: 65, align: 'center' });
-      pdf.text('Weighted Pts', LEFT + 300, y + 4, { width: 70, align: 'center' });
-      pdf.text('Shapley φ', LEFT + 375, y + 4, { width: 140, align: 'right' });
-      y += 14;
+      pdf.text('Readiness Factor', LEFT + 6, y + 4.5, { width: 155 });
+      pdf.text('Wt.', LEFT + 162, y + 4.5, { width: 32, align: 'center' });
+      pdf.text('Raw Score', LEFT + 196, y + 4.5, { width: 52, align: 'center' });
+      pdf.text('Weighted', LEFT + 250, y + 4.5, { width: 50, align: 'center' });
+      pdf.text(`Impact vs ${baseVal.toFixed(0)}% Base`, LEFT + 305, y + 4.5, { width: 135, align: 'center' });
+      pdf.text('SHAP Pts', LEFT + 445, y + 4.5, { width: 72, align: 'right' });
+      y += 15;
 
       const shapContribs: any[] = data.exactShapley?.feature_contributions || [];
+      const maxAbsPhi = Math.max(20, ...shapContribs.map(sc => Math.abs(Number(sc?.shap_value || 0))));
       data.factors.forEach((f, idx) => {
         const sc = shapContribs[idx];
-        pdf.rect(LEFT, y, WIDTH, 16).fillAndStroke(idx % 2 === 0 ? '#ffffff' : '#f8fafc', '#e2e8f0');
-        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(6.4).text(f.name, LEFT + 6, y + 4.5, { width: 170 });
-        pdf.font('Helvetica').fillColor('#334155').text(f.weight, LEFT + 180, y + 4.5, { width: 45, align: 'center' });
-        pdf.text(f.raw, LEFT + 230, y + 4.5, { width: 65, align: 'center' });
-        pdf.text(f.pts, LEFT + 300, y + 4.5, { width: 70, align: 'center' });
-        const phiStr = sc ? `${sc.shap_value >= 0 ? '+' : ''}${Number(sc.shap_value).toFixed(2)} pts` : f.pts;
-        pdf.font('Helvetica-Bold').fillColor('#1d4ed8').text(phiStr, LEFT + 375, y + 4.5, { width: 140, align: 'right' });
-        y += 16;
+        const phiVal = sc ? Number(sc.shap_value || 0) : 0;
+        const isPos = phiVal >= 0;
+        pdf.rect(LEFT, y, WIDTH, 17).fillAndStroke(idx % 2 === 0 ? '#ffffff' : '#f8fafc', '#e2e8f0');
+        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(6.6).text(pdfSafe(f.name), LEFT + 6, y + 5, { width: 155 });
+        pdf.font('Helvetica').fillColor('#334155').text(f.weight, LEFT + 162, y + 5, { width: 32, align: 'center' });
+        pdf.text(f.raw, LEFT + 196, y + 5, { width: 52, align: 'center' });
+        pdf.text(f.pts, LEFT + 250, y + 5, { width: 50, align: 'center' });
+
+        // Visual diverging bar centered at xCenter inside [LEFT + 312 .. LEFT + 432]
+        const barCenter = LEFT + 372;
+        const halfBarW = 54;
+        const barY = y + 5;
+        const barH = 7;
+        pdf.rect(barCenter - halfBarW, barY, halfBarW * 2, barH).fill('#f1f5f9');
+        const fillW = Math.min(halfBarW, (Math.abs(phiVal) / maxAbsPhi) * halfBarW);
+        if (fillW > 0.5) {
+          if (isPos) {
+            pdf.rect(barCenter, barY, fillW, barH).fill('#10b981');
+          } else {
+            pdf.rect(barCenter - fillW, barY, fillW, barH).fill('#e11d48');
+          }
+        }
+        pdf.rect(barCenter - 0.5, barY - 1, 1, barH + 2).fill('#475569');
+
+        const phiStr = `${isPos ? '+' : ''}${phiVal.toFixed(2)} pts`;
+        pdf.font('Helvetica-Bold').fillColor(isPos ? '#15803d' : '#dc2626').text(phiStr, LEFT + 445, y + 5, { width: 72, align: 'right' });
+        y += 17;
       });
       y += 12;
 
@@ -963,39 +1069,39 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
 
       // Section 3: Coordinator-Friendly Stacked Evidence / Analysis / Recommendation Cards
       if (data.findingsCards.length > 0) {
-        ensureSpace(60, '3. Sub-Criterion Evidence & Suggested Recommendations');
-        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5).text('3. Evidence Readings, Analysis & Suggested Recommendations (Sub-Criterion View)', LEFT, y);
+        ensureSpace(145, 'CampusInsight AI — Sub-Criterion Evidence & Action Plan');
+        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(9.5).text('3. Evidence Readings, Analysis & Coordinator Action Plan (Sub-Criterion View)', LEFT, y);
         y += 14;
 
         for (const card of data.findingsCards) {
           const srcText = card.source || 'Not found in the uploaded document.';
-          const anaText = card.analysis || 'Insufficient Evidence.';
-          const recText = card.recommendation || 'Not found in the uploaded document.';
+          const anaText = pdfSafe(card.analysis || 'Insufficient Evidence.');
+          const recText = pdfSafe(card.recommendation || 'Not found in the uploaded document.');
 
-          pdf.font('Helvetica').fontSize(6.4);
-          const hSrc = pdf.heightOfString(srcText, { width: WIDTH - 108, lineGap: 1.1 });
-          const hAna = pdf.heightOfString(anaText, { width: WIDTH - 108, lineGap: 1.1 });
-          const hRec = pdf.heightOfString(recText, { width: WIDTH - 108, lineGap: 1.1 });
-          const cardH = 22 + hSrc + hAna + hRec + 26;
+          pdf.font('Helvetica').fontSize(6.9);
+          const hSrc = pdf.heightOfString(srcText, { width: WIDTH - 114, lineGap: 1.3 });
+          const hAna = pdf.heightOfString(anaText, { width: WIDTH - 114, lineGap: 1.3 });
+          const hRec = pdf.heightOfString(recText, { width: WIDTH - 114, lineGap: 1.3 });
+          const cardH = 24 + hSrc + hAna + hRec + 28;
 
-          ensureSpace(Math.min(cardH, 240), '3. Sub-Criterion Evidence & Suggested Recommendations (cont.)');
+          ensureSpace(Math.min(cardH, 260), '3. Sub-Criterion Evidence & Coordinator Action Plan (cont.)');
           const topY = y;
           pdf.rect(LEFT, topY, WIDTH, cardH).fillAndStroke('#ffffff', '#cbd5e1');
-          pdf.rect(LEFT, topY, WIDTH, 18).fill('#f1f5f9');
-          pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(7.2).text(card.heading, LEFT + 8, topY + 5, { width: WIDTH - 130, height: 12, ellipsis: true });
-          pdf.fillColor(card.statusColor).font('Helvetica-Bold').fontSize(6.4).text(card.statusText, LEFT + WIDTH - 120, topY + 5.5, { width: 112, align: 'right' });
+          pdf.rect(LEFT, topY, WIDTH, 19).fill('#f1f5f9');
+          pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(7.6).text(pdfSafe(card.heading), LEFT + 8, topY + 5, { width: WIDTH - 130, height: 12, ellipsis: true });
+          pdf.fillColor(card.statusColor).font('Helvetica-Bold').fontSize(6.8).text(card.statusText, LEFT + WIDTH - 120, topY + 5.5, { width: 112, align: 'right' });
 
-          let ry = topY + 23;
-          pdf.fillColor('#1d4ed8').font('Helvetica-Bold').fontSize(6.2).text('[SOURCE EVIDENCE]:', LEFT + 8, ry, { width: 92 });
-          pdf.fillColor('#1e293b').font('Helvetica').fontSize(6.4).text(srcText, LEFT + 102, ry, { width: WIDTH - 110, lineGap: 1.1 });
+          let ry = topY + 24;
+          pdf.fillColor('#1d4ed8').font('Helvetica-Bold').fontSize(6.6).text('SOURCE QUOTES:', LEFT + 8, ry, { width: 98 });
+          pdf.fillColor('#1e293b').font('Helvetica').fontSize(6.9).text(srcText, LEFT + 108, ry, { width: WIDTH - 116, lineGap: 1.3 });
           ry += hSrc + 6;
 
-          pdf.fillColor('#475569').font('Helvetica-Bold').fontSize(6.2).text('[AI ANALYSIS]:', LEFT + 8, ry, { width: 92 });
-          pdf.fillColor('#334155').font('Helvetica').fontSize(6.4).text(anaText, LEFT + 102, ry, { width: WIDTH - 110, lineGap: 1.1 });
+          pdf.fillColor('#475569').font('Helvetica-Bold').fontSize(6.6).text('SUMMARY:', LEFT + 8, ry, { width: 98 });
+          pdf.fillColor('#334155').font('Helvetica').fontSize(6.9).text(anaText, LEFT + 108, ry, { width: WIDTH - 116, lineGap: 1.3 });
           ry += hAna + 6;
 
-          pdf.fillColor('#15803d').font('Helvetica-Bold').fontSize(6.2).text('[RECOMMENDATION]:', LEFT + 8, ry, { width: 92 });
-          pdf.fillColor('#1e293b').font('Helvetica').fontSize(6.4).text(recText, LEFT + 102, ry, { width: WIDTH - 110, lineGap: 1.1 });
+          pdf.fillColor('#15803d').font('Helvetica-Bold').fontSize(6.6).text('NEXT ACTION:', LEFT + 8, ry, { width: 98 });
+          pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(6.9).text(recText, LEFT + 108, ry, { width: WIDTH - 116, lineGap: 1.3 });
 
           y = topY + cardH + 8;
         }
@@ -1011,13 +1117,13 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
       y += 42;
 
       for (const chk of data.preFlightValidation.checks) {
-        ensureSpace(16, '4. Quality Gate Checks (cont.)');
+        ensureSpace(17, '4. Quality Gate Checks (cont.)');
         const cColor = chk.status === 'PASS' ? '#15803d' : '#b45309';
-        pdf.rect(LEFT, y, WIDTH, 14).fillAndStroke('#ffffff', '#e2e8f0');
-        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(6.1).text(chk.check_name, LEFT + 6, y + 3.8, { width: 155, height: 10, ellipsis: true });
-        pdf.fillColor(cColor).font('Helvetica-Bold').fontSize(6.0).text(chk.status, LEFT + 164, y + 3.8, { width: 42 });
-        pdf.fillColor('#475569').font('Helvetica').fontSize(6.0).text(chk.details, LEFT + 210, y + 3.8, { width: WIDTH - 216, height: 10, ellipsis: true });
-        y += 14.5;
+        pdf.rect(LEFT, y, WIDTH, 15.5).fillAndStroke('#ffffff', '#e2e8f0');
+        pdf.fillColor('#0f172a').font('Helvetica-Bold').fontSize(6.5).text(pdfSafe(chk.check_name), LEFT + 6, y + 4.2, { width: 155, height: 10, ellipsis: true });
+        pdf.fillColor(cColor).font('Helvetica-Bold').fontSize(6.4).text(chk.status, LEFT + 164, y + 4.2, { width: 42 });
+        pdf.fillColor('#475569').font('Helvetica').fontSize(6.4).text(pdfSafe(chk.details), LEFT + 210, y + 4.2, { width: WIDTH - 216, height: 10, ellipsis: true });
+        y += 16;
       }
       y += 12;
 
@@ -1071,11 +1177,14 @@ export function renderAccreditationPdf(data: EvaluatedReportData): Promise<Buffe
       const range = pdf.bufferedPageRange();
       for (let i = range.start; i < range.start + range.count; i++) {
         pdf.switchToPage(i);
+        const prevBottom = pdf.page.margins.bottom;
+        pdf.page.margins.bottom = 0;
         pdf.rect(LEFT, 788, WIDTH, 0.75).fill('#e2e8f0');
-        pdf.fontSize(6.5).font('Helvetica').fillColor('#64748b').text(
+        pdf.fontSize(6.6).font('Helvetica').fillColor('#64748b').text(
           `CampusInsight AI — Strictly Document-Grounded Internal Readiness Report  |  Page ${i + 1} of ${range.count}  |  Source Doc ID: ${data.documentId ?? 'N/A'}`,
           LEFT, 794, { align: 'center', width: WIDTH, lineBreak: false }
         );
+        pdf.page.margins.bottom = prevBottom;
       }
 
       pdf.end();

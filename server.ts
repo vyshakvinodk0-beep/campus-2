@@ -2204,9 +2204,58 @@ async function startServer() {
       : 'No documents uploaded yet for this user. Do not invent institutional facts.';
     const result = await askGeminiDetailed(prompt, context);
     if (!result.usedGemini || !result.text) {
-      return res.status(503).json({
-        detail: `Live Gemini AI is unavailable (${result.reason || 'GEMINI_API_KEY_NOT_CONFIGURED'}). Configure GEMINI_API_KEY to enable free-form copilot responses.`,
-        used_gemini: false
+      // Honest offline FAISS RAG fallback when Gemini API key is not configured
+      const allowedDocIds = scoped.targetDocs.map(d => d.id);
+      let safeSources: Array<{ document_id: number; filename: string; page_number: number; snippet: string; similarity: number }> = [];
+      if (allowedDocIds.length > 0) {
+        try {
+          const proc = spawnSync('python', [OCR_RAG_SCRIPT, '--query'], {
+            input: JSON.stringify({ query: prompt, allowed_doc_ids: allowedDocIds, top_k: 4, min_score: 0.15 }),
+            timeout: 15000,
+            encoding: 'utf-8',
+            windowsHide: true
+          });
+          if (proc.status === 0 && proc.stdout) {
+            const out = JSON.parse(proc.stdout.trim().split('\n').pop() || '{}');
+            if (out.ok && Array.isArray(out.results)) {
+              safeSources = out.results
+                .filter((r: any) => allowedDocIds.includes(Number(r.document_id)))
+                .map((c: any) => ({
+                  document_id: c.document_id,
+                  filename: c.filename,
+                  page_number: c.page_number,
+                  snippet: neutralizePromptInjection(c.snippet),
+                  similarity: c.similarity
+                }));
+            }
+          }
+        } catch {
+          // ignore local FAISS fallback error
+        }
+      }
+
+      if (safeSources.length > 0) {
+        const extractive = safeSources
+          .slice(0, 3)
+          .map(s => `• [${s.filename}, Page ${s.page_number}]: "${s.snippet}"`)
+          .join('\n');
+        return res.json({
+          answer: `Grounded passages retrieved offline via FAISS:\n\n${extractive}\n\n(Note: Live Gemini LLM synthesis unavailable — ${result.reason || 'GEMINI_API_KEY_NOT_CONFIGURED'}. Showing exact verified passages only.)`,
+          sources: safeSources,
+          used_gemini: false,
+          grounded_only: true,
+          llm_status: result.reason || 'GEMINI_API_KEY_NOT_CONFIGURED'
+        });
+      }
+
+      return res.json({
+        answer: scoped.targetDocs.length === 0
+          ? 'Not found in the uploaded document. Please upload an institutional PDF first to query evidence.'
+          : `No matching passages found in your authorized document(s) for "${prompt}". (Offline FAISS mode; live Gemini unavailable: ${result.reason || 'GEMINI_API_KEY_NOT_CONFIGURED'}).`,
+        sources: [],
+        used_gemini: false,
+        grounded_only: true,
+        llm_status: result.reason || 'GEMINI_API_KEY_NOT_CONFIGURED'
       });
     }
     return res.json({ answer: result.text, used_gemini: true });

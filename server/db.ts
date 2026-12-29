@@ -348,7 +348,8 @@ export function calculateDeterministicScore(params: {
 
   const docQuality = params.text_quality_score !== undefined ? params.text_quality_score : 0.0;
   const conflictsCount = params.conflicts_count !== undefined ? params.conflicts_count : 0;
-  const consistency = params.conflicts_count !== undefined
+  const hasEvaluableEvidence = completeness > 0 || relevance > 0 || (params.evidence_verified_count || 0) > 0 || (params.evidence_partial_count || 0) > 0;
+  const consistency = (params.conflicts_count !== undefined && hasEvaluableEvidence)
     ? (params.conflicts_count === 0 ? 100.0 : Math.max(0.0, 100.0 - params.conflicts_count * 15.0))
     : 0.0;
 
@@ -1264,6 +1265,9 @@ class DatabaseStore {
         : 0;
       const docConfs = confs.filter(c => c.source_document_id === d.id && c.status === 'Open').length;
       const humanVal = (d.hod_validated ? 50 : 0) + (d.principal_validated ? 50 : 0);
+      if (d.is_unsupported || total === 0) {
+        return calculateDeterministicScore({});
+      }
       return calculateDeterministicScore({
         completeness,
         relevance,

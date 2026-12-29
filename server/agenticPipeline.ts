@@ -1789,13 +1789,7 @@ function intakeAndOcrAgentNode(state: PipelineGraphState) {
     db.qualityGates.set(docRecord.id, unsupportedChecks);
     db.persist();
 
-    const emptyScore = calculateDeterministicScore({
-      completeness: 0,
-      relevance: 0,
-      human_validation_score: 0,
-      text_quality_score: 0,
-      conflicts_count: 0
-    });
+    const emptyScore = calculateDeterministicScore({});
 
     const emptyShap = computeExactShapley({
       completeness: 0,
@@ -2645,6 +2639,16 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
       ? `Criterion 2 — Sub-criterion ${kbItem.sub_criterion}`
       : `Criterion 1 — ${kbItem.sub_criterion === '1.1' ? 'Curricular Planning' : (kbItem.sub_criterion === '1.2' ? 'Academic Flexibility' : (kbItem.sub_criterion === '1.3' ? 'Curriculum Enrichment' : 'Feedback Governance'))}`;
 
+    const totalCpCount = Math.max(1, syncedMatrix.length);
+    const metricCpCount = Math.max(1, syncedMatrix.filter(e => e.metric_id === kbItem.metric_id).length);
+    const isPartialEv = ev?.evidence_status === 'PARTIALLY_VERIFIED';
+    const estimatedScoreGain = isVerified
+      ? 0
+      : Math.round(((isPartialEv ? 0.5 : 1.0) * metricCpCount * (35 / totalCpCount)) * 100) / 100;
+    const xaiPriorityReason = estimatedScoreGain > 0
+      ? `Essential compliance checkpoint for Sub-criterion ${kbItem.sub_criterion} (Shapley counterfactual: +${estimatedScoreGain.toFixed(2)} pts Readiness gain via Completeness C upon verification).`
+      : `Verified compliance checkpoint maintaining Sub-criterion ${kbItem.sub_criterion} readiness under Audit Governance.`;
+
     generatedRecommendations.push({
       id: db.nextId('rec'),
       sub_criterion: kbItem.sub_criterion,
@@ -2660,14 +2664,16 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
       responsible_role: role,
       timeframe,
       why_flagged_reason: observedFinding,
-      priority_reason: `Essential compliance & continuous quality enhancement checkpoint for Sub-criterion ${kbItem.sub_criterion}.`,
+      priority_reason: xaiPriorityReason,
       source_document_id: docRecord.id,
       owner_id: docRecord.user_id,
       department: docRecord.department,
       source_page_numbers: citedPages,
       shap_explanation_json: {
         impact_weight: prio === 'Critical' ? 0.35 : prio === 'High' ? 0.25 : 0.15,
-        metric_scope: kbItem.metric_id
+        metric_scope: kbItem.metric_id,
+        shap_factor: isVerified ? 'Maintains Completeness (C)' : 'Completeness (C) Recovery',
+        estimated_score_gain_pts: estimatedScoreGain
       },
       action_items: [
         `1. WHAT: ${targetEvidence}`,
@@ -2675,7 +2681,7 @@ function gapRecScoringAgentNode(state: PipelineGraphState) {
         `3. ACTION: ${recommendedAction}`,
         `4. ARTIFACT: ${targetEvidence}`,
         `5. VERIFICATION: ${verificationStep}`,
-        `6. METRIC: NAAC Criterion 1 (Metric ${kbItem.metric_id})`
+        `6. METRIC: NAAC Criterion ${isCrit2 ? '2' : '1'} (Metric ${kbItem.metric_id})`
       ],
       created_at: new Date().toISOString(),
       deduplication_fingerprint: recFingerprint,
@@ -3175,7 +3181,11 @@ export async function executeMultiAgentPipeline(
     docRecord,
     isDemo: analysis.isDemoOrSynthetic,
     totalPages: analysis.totalPages,
-    frameworkVersion: 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)'
+    frameworkVersion: targetSubCriterion?.startsWith('2.')
+      ? 'NAAC Manual v2024.1 (Criterion 2 Teaching-Learning & Evaluation)'
+      : (targetSubCriterion?.startsWith('1.')
+          ? 'NAAC Manual v2024.1 (Criterion 1 Curricular Aspects)'
+          : 'NAAC Manual v2024.1 (Criteria 1 & 2 — Curricular Aspects & Teaching-Learning)')
   });
 
   if (!finalState.finalResult) {
